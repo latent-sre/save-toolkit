@@ -6,9 +6,10 @@
 
 The [multi-model testing block](../../docs/fleet-evaluation/multi-model-testing.md) freezes
 matched Sonnet, Sol, Luna and Terra controls through the existing native and structured
-Codex runners. It keeps their identities, verdicts and unknown costs separate. The
-[current follow-through plan](../../docs/fleet-evaluation/run-plan-followthrough.md) binds
-the aggregate testing budget and the requested Linux/Windows WP-04 coverage.
+Codex runners. It keeps their identities, verdicts and unknown costs separate. Check the
+[fleet roadmap](../../docs/fleet-roadmap.md#eval-012--plan-incident-and-coding-evaluations-for-the-fleet)
+for campaign disposition and the [WP-04 operator guide](../../docs/fleet-evaluation/wp04-operator-runplan.md)
+for host-specific requirements.
 
 `--max-invocation-usd` optionally supplies Claude's USD limit on each invocation.
 Persistent sessions retain the tighter of that value and their existing USD 0.75 limit.
@@ -110,7 +111,7 @@ External benchmark preparation has separate entrypoints: [WP-04 ITBench](../itbe
 [WP-08 SWE-bench](../swebench_repair.py), [WP-09 SWT](../swt_pilot.py), and
 [WP-09 Harbor/Terminal-Bench](../harbor_pilot.py). Their source manifests, static-authoring admissions,
 independent verifiers and live gates are separate from the native fixture runner. See the
-[complex-campaign plan](../../docs/fleet-evaluation/implementation-complex-campaigns.md) for scope;
+[campaign contracts](../../docs/fleet-evaluation/contracts.md) for scope;
 offline tests establish neither live benchmark performance nor exact-candidate acceptance.
 ## Muse runner (separate baseline, never comparable)
 

@@ -121,8 +121,8 @@ replace inherited MCP configuration. [Role schema](https://learn.chatgpt.com/doc
 `policy.allow_implicit_invocation: false` controls automatic selection, not permission to perform
 an action. [Skill packaging](https://learn.chatgpt.com/docs/build-skills).
 
-[verified] The accepted [Codex distribution retirement ADR](../decisions/2026-08-23-retire-codex-distribution-target.md)
-and generator still prohibit reviving the retired `.codex/agents` output without a new decision.
+[verified] The [2026-08-23 Codex distribution record](https://github.com/latent-sre/save-toolkit/blob/daf36a42be82b04173668dd637b307dae3aeab2d/docs/decisions/2026-08-23-retire-codex-distribution-target.md)
+and generator retired the `.codex/agents` output.
 This research does not change that. The relevant future question is whether newer capability
 switches plus host isolation can meet the local-only/external-only contract at acceptable upkeep
 cost. It is not an immediate instruction to build another adapter.

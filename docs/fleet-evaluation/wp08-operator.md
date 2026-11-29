@@ -3,7 +3,8 @@
 The approved run plan (in Git history) owns task selection, model, budget,
 execution profile and stop rules. The implementation plan (in Git history)
 maps those requirements to the adapter. The owner starts smoke, the first paid trial, and the
-remaining batch separately. Offline tests are not installed-host acceptance.
+remaining batch separately. A harder task selection or changed run conditions need owner
+acceptance before paid execution. Offline tests are not installed-host acceptance.
 
 ## Prepare the evaluation host
 

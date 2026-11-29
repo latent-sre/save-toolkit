@@ -1,8 +1,9 @@
 # WP04 offline preparation and gated native plan
 
-The owner's 2026-10-25 follow-through request selects **both Linux and Windows**
-execution. The [follow-through plan](run-plan-followthrough.md) adds a separately
-measured Linux read-only namespace profile and a shared USD 40 testing budget.
+The October 2026 campaign selected separate Linux and Windows measurements. Windows execution
+was later deferred. The [archived Linux profile and stop rules](https://github.com/latent-sre/save-toolkit/blob/f13c8154084cef59f0fb9281505627213605c887/docs/fleet-evaluation/run-plan-followthrough.md#linux-wp-04-boundary)
+record the read-only namespace requirements. Check [EVAL-012](../fleet-roadmap.md#eval-012--plan-incident-and-coding-evaluations-for-the-fleet)
+for the current disposition before scheduling either host.
 The Windows commands below remain the Windows arm; their results are not pooled
 with Linux. The earlier pending-budget statements below are superseded only for
 this requested campaign; source, runtime, hidden-answer boundaries and independent

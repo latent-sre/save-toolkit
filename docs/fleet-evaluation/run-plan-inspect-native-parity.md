@@ -1,7 +1,6 @@
 # Run plan: Inspect orchestration against the native batch
 
 Roadmap item: [EVAL-016](../fleet-roadmap.md#eval-016--prove-the-inspect-orchestration-matches-the-native-batch-then-decide-what-it-replaces).
-Decision: [Inspect AI orchestrates the native runner](../decisions/2026-11-02-inspect-orchestrates-native-runner.md).
 
 This plan compares `evals/inspect_fleet.py` with `build_probe.py run` on one frozen selection. The
 two paths share the trial code, so the comparison is about what the orchestration changes: timing,

@@ -258,7 +258,7 @@ ends there is a completed run (`run_end: turn_limit`) whose unmet requirements f
 the limit covers all invocations: each resumed invocation gets only what prior invocations left,
 a conversation that spends it ends without later messages, and a regrade refuses a saved conversation
 that ran past it. Wall-clock and native CLI spend guards apply per invocation. These follow
-the result rules of the accepted [threat-model ADR](../../docs/decisions/2026-10-03-eval-harness-threat-model.md).
+the result rules in [`evals/probe/rules.py`](../probe/rules.py).
 The original 242-scenario sizing pass added 235 limits and preserved seven existing limits.
 The new values are provisional offline budgets derived from saved counts and elapsed evidence,
 with same-profile fallbacks and a 450-second sizing target within the 900-second wall-clock guard.

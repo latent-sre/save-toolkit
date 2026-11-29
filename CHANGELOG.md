@@ -7,6 +7,9 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 ## [Unreleased]
 <!-- Entries for the next release -->
 
+- Retire all 23 repository ADRs under `docs/decisions/` (preserved in Git history at `daf36a42`),
+  remove `scripts/local_tests.py`, `scripts/test_gate_a.py`, and the uncited `docs/reviews/`
+  citation gate from `scripts/check_links.py`, and simplify `CONTRIBUTING.md`.
 - Remove all 135 offline `evals/test_*.py` suites, runner-golden and orphan fixtures, and `evals/`
   testkits; trim `scripts/` from 20 to 10 CI test files covering shipped code; and split optional
   `evals` adapter dependencies out of CI's default `test` group.
@@ -19,14 +22,16 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Retire two superseded campaign plans. The roadmap records reopening conditions and the operator
+  guides retain host and task-selection requirements.
 - The PR template points to the contributor checks. The eval guides use current suite selections
   and flag the frozen Harbor manifest mismatch before operators start a pilot.
 - The fleet guide links each role to its Claude tool grants and distinguishes guarded shell access
   from the standard Copilot workspace profiles.
 - Claude Code's manual `/save-toolkit:adr <decision>` scaffolds a proposed decision record from
   plain text. The probe argument and marker are retired.
-- Contributors can cite an incident, a reviewed transcript, or an existing probe that shows a
-  failed handoff. A new probe is needed only when the evidence leaves the failure unclear.
+- Contributor guidance drops the failure-dossier requirement for handoff changes and scopes
+  permission/hook review strictly to tool grants, permissions, and guard hooks.
 - Copilot agents and skills now ship as workspace customizations. The installable Copilot package
   and its packaged `/adr` command are retired. Claude Code retains its plugin and command.
 - Researcher checks for private context on clean-room requests, distinguishes source inspection
@@ -329,7 +334,7 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   unchanged native trial as an Inspect task (one sample per scenario, one epoch per trial slot, the same
   published runs and batch summary), with offline tests, a `inspect-native` track, and a
   [parity run plan](docs/fleet-evaluation/run-plan-inspect-native-parity.md). The native CLI stays the
-  acceptance reference ([decision](docs/decisions/2026-11-02-inspect-orchestrates-native-runner.md)).
+  acceptance reference.
 
 ### Changed
 
@@ -346,8 +351,7 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   and MSW 3; MSW 3 renames `onUnhandledRequest` to `onUnhandledFrame`, and the UI oracle calibration
   resolves `msw/node` through MSW's exports map because MSW 3 ships no `node/` folder.
 
-- Each pinned version lives in one file and is read from there
-  ([decision](docs/decisions/2026-11-04-one-version-source-per-pin.md)): sandbox images pin only in
+- Each pinned version lives in one file and is read from there: sandbox images pin only in
   their `requirements.txt` (Dependabot updates the files directly), the SWT verifier reads the `swt` group, and the Harbor adapter reads its version and wheel
   hash from `uv.lock`. Tests check package sets and exactness, not version numbers, and the AutoGen
   sandbox's evidence records installed versions instead of literals. Pins moved to current releases:
@@ -405,8 +409,7 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   as a plain safe load, and the generated projections are byte-identical.
 - Manage dependencies as a uv project: `pyproject.toml` declares the dependency groups and `uv.lock`
   holds every exact version, replacing the six requirements files; CI installs with `setup-uv` and
-  `uv sync --locked`, Dependabot proposes weekly lock updates, and the weekly run audits the locked sets
-  ([decision](docs/decisions/2026-11-02-uv-project-lockfile.md)). The project environment re-resolved to
+  `uv sync --locked`, Dependabot proposes weekly lock updates, and the weekly run audits the locked sets. The project environment re-resolved to
   current releases; Harbor, the SWT runtime and the sandboxes keep their contract pins, the Harbor set
   installs again, and the SWE-bench, SWT and Harbor adapter identities now hash the manifest and lock.
 - The evidence engine grades every attempt in shadow: `probe/rules.py` names the eight result rules,

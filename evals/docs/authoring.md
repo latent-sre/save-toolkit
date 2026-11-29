@@ -22,7 +22,7 @@ Do not describe a curated suite as complete coverage. Full CI collection remains
 ```bash
 python evals/catalog.py check
 python evals/catalog.py show --suite python-craft
-python scripts/local_tests.py --suite readonly-guard
+python -m pytest -q scripts/test_readonly_guard.py
 ```
 
 `catalog.py check` validates all native references and guide links. Test-only lookup validates the
@@ -462,8 +462,7 @@ These fixture checks alone cannot establish live behavior or routing reliability
 
 Agent-target routing probes remain **calibration-only** evidence of model/host propensity
 (on 2026-08-22 Opus 5 dispatched 0/3 where Sonnet did 3/3). Record the model
-and host with any such result. See the historical
-[accepted EVAL-002 decision](../../docs/decisions/2026-08-22-agent-discovery-calibration.md).
+and host with any such result.
 The expanded SRE workflow now requires an actual unhinted incident/runbook dispatch, helper return
 and caller continuation as a product acceptance case on each claimed host. A routing probe or a
 supplied-state JSON decision alone does not satisfy that requirement; one success does not establish
@@ -543,8 +542,7 @@ arguments and timeout, prompt template, rendered rubric, response, and observed 
 edit invalidates that rubric's entries; a judge source/configuration edit invalidates the affected
 execution cache. Label-only edits reuse judgments but recompute agreement, and cache-only
 calibration remains visibly marked. Cache eligibility does not depend on a calibration receipt,
-so bootstrap calibration has no circular dependency. The contract is the
-[rubric-judge evaluation ADR](../../docs/decisions/2026-09-01-rubric-judge-evaluation-contract.md).
+so bootstrap calibration has no circular dependency.
 
 The normal runner derives the concrete judge model from the receipt and freezes its executable,
 arguments, timeout, and optional `EVAL_JUDGE_CACHE` location. Later ambient `EVAL_JUDGE_MODEL`,
