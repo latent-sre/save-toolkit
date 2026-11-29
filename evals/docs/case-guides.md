@@ -98,9 +98,8 @@ researcher dispatch from the agent.
 
 `python evals/build_probe.py validate` and `python evals/catalog.py check` validate all native
 scenarios, graders, suites, and tracks offline without model calls. Gate A is structural and does
-not run shipped-code tests, while `python scripts/local_tests.py` runs the coordinated `scripts/`
-CI suite, saves logs and JUnit timings, and records revision/command receipts. Local pytest defaults
-to ten workers; CI explicitly keeps four. Edit verification rules live in
+not run shipped-code tests, while `python -m pytest -q scripts` runs the `scripts/` CI suite.
+Edit verification rules live in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#3-verify-in-proportion-to-the-change).
 ## WP-10 offline adversarial preparation
 

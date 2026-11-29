@@ -254,7 +254,7 @@
       "kind": "tooling",
       "implementation": "present",
       "entrypoints": [
-        "scripts/local_tests.py"
+        "scripts/gate_a.py"
       ],
       "suites": [
         "adversarial",

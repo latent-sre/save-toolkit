@@ -55,8 +55,8 @@ the resulting difference solely to prompt quality.
 
 Execution status and agent assessment are separate. The executor can finish normally while the
 verifier cannot measure; conversely a completed verifier can show an agent failure. The result rules
-of the accepted [threat-model ADR](../decisions/2026-10-03-eval-harness-threat-model.md) govern
-verdicts (DEC-21); this table maps events to them and does not restate or override them.
+in [`evals/probe/rules.py`](../../evals/probe/rules.py) govern verdicts (DEC-21); this table maps
+events to them and does not restate or override them.
 
 | Event | Execution record | Assessment treatment |
 |---|---|---|

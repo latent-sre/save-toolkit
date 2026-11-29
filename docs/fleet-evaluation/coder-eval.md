@@ -15,8 +15,7 @@ and a go/no-go call (DEC-24). The 2026-10-06 upstream check in the
 [source register](sources.md#refresh-2026-10-06) found needs the native path does not have. Before
 any WP-15 trial:
 
-- **Trust:** an amendment to the [threat-model ADR](../decisions/2026-10-03-eval-harness-threat-model.md)
-  admits a pinned third-party runner. [sourced] Coder Eval sends telemetry by default
+- **Trust:** review the runner boundary before admitting a pinned third-party runner. [sourced] Coder Eval sends telemetry by default
   (`TELEMETRY_ENABLED=false` turns it off; confirm by observed network behavior), its default
   `tempdir` driver runs as the host user, and its Docker driver mounts a read/write copy of
   `~/.claude`, OAuth credentials included, unless `CODER_EVAL_NO_CLAUDE_MOUNT=1` is set.
@@ -32,8 +31,8 @@ any WP-15 trial:
 - **People and cases:** a blinded reviewer and a second maintainer besides the case author, with
   hours estimated under DEC-04; one GCP managed-service or migration case with withheld controls
   (WP-12 authoring under DEC-14); WP-02's denied-tool canary.
-- **Adoption:** a limited or full role also needs a successor to the
-  [one-runner ADR](../decisions/2026-09-03-one-eval-runner.md) (DEC-16).
+- **Adoption:** confirm which responsibilities move behind the adapter versus stay in the native
+  runner (DEC-16).
 
 ## Product boundaries
 

@@ -67,7 +67,7 @@ part of the incident, without delegating deployment or remediation authority.
 
 **Status:** `active` (2026-10-18). A single-file `go-craft` candidate is authored and composed with
 `software-engineer` and `api-craft`; HTTP-specific Go guidance stays in the API
-reference ([decision](decisions/2026-10-11-backend-craft.md)).
+reference.
 **Owner:** The human owner accepts the candidate; a maintainer session owns the skill.
 **Outcome:** `go-craft` covers writing, refactoring and testing Go across services, CLIs and
 libraries, measured against build scenarios the way `python-craft` is, and `api-craft` loads it
@@ -134,10 +134,34 @@ preserving the current denied-tool policy.
 **Evidence:** Pre-refactor RELIABILITY-001 comparison and WP-10/backlog-four packets were removed on
 2026-11-22 and remain at the
 [pre-removal snapshot](https://github.com/latent-sre/save-toolkit/tree/812aab80c4336f629679b25dc86f839d1969ff52/docs/reviews).
-The [lane decision](decisions/2026-09-21-reliability-engineer.md) retains its acceptance scope; no
-result promotes the lane.
+No evaluation result promotes the lane without human acceptance.
 **SRE task:** Turn a service weakness or repeated manual intervention into supported engineering
 work with an owner and a meaningful proof-of-improvement check.
+
+<a id="copilot-harness-001--decide-fleet-delegation-on-the-default-copilot-harness"></a>
+
+### COPILOT-HARNESS-001 — verify workspace delegation on the default Copilot harness
+
+**Status:** `active` (2026-11-12). The workspace projection retains the `agent` tool and omits
+Local-only child lists and handoffs. Retirement of the installable Copilot plugin closes its
+installation, plugin-hook, and plugin-command acceptance cases.
+**Owner:** The human owner decides the supported workspace delegation contract. A maintainer
+session owns the generator and lane text.
+**Outcome:** An SRE can tell which helpers a workspace agent can invoke, what access those helpers
+receive, and whether the parent can resume the work.
+**Next action:** Open the checkout in the default Copilot harness and confirm the agents and skills
+resolve from `.github/`. Verify the effective tool inventory, instruction delivery, permitted and
+excluded helper invocations, and parent continuation. Check the qualified browser tool names and
+visual readback with the dedicated Grafana Viewer session. Exercise the agent-scoped terminal
+hook separately on the workspace command preview before any decision to enable it. If the host
+cannot enforce the requested child list, return that limitation to the owner for a decision
+about workspace delegation.
+**Evidence:** The [November harness research](reviews/2026-11-14-copilot-harness-migration-research.md)
+and [three-harness comparison](reviews/2026-11-14-three-harness-comparison.md) document the
+examined host versions and conversion limits. [unverified] Effective child restrictions and
+browser tool availability for the workspace agents on the default harness remain to be established.
+**SRE task:** Use a workspace agent for a delegated lookup and know who can receive the request
+and return the result.
 
 ## Deferred
 
@@ -146,7 +170,7 @@ work with an owner and a meaningful proof-of-improvement check.
 **Status:** `deferred` (2026-11-14); the owner deferred tuning until evidence from three to five real GUI projects is available. The owner said on 2026-10-11 that the team's GUI work is a mix
 of the skill's five archetypes and that the mix is defined after a few runs, not up front; the
 rewritten `frontend-craft` therefore weights the archetypes evenly and defers the deep capability
-references ([decision](decisions/2026-10-11-frontend-craft-generalized.md)).
+references.
 **Owner:** The human owner decides the weighting and the first add-on; a maintainer session owns the
 skill's archetype table and build scenarios.
 **Outcome:** After the first few real GUI tasks, the archetype table reflects the kinds of GUI the
@@ -160,35 +184,14 @@ and a deep reference for the capability they reach for first.
 
 ### EVAL-012 — plan incident and coding evaluations for the fleet
 
-**Status:** `deferred` (2026-11-14; pre-refactor campaign records retired 2026-11-22); the owner deferred the umbrella evaluation programme during backlog triage. Earlier pre-consolidation run records were removed on 2026-11-22; harness specs, adapters, and contracts remain in the repository below:
-- WP-01 complete: `evals/compare_runs.py`, merged in
-  [PR #333](https://github.com/latent-sre/save-toolkit/pull/333) at `52352543`.
-- WP-02 / EVAL-011 runner baseline complete: the
-  [EVAL-011 closeout](reviews/2026-10-10-eval-011-closeout.md) binds the repaired native
-  measurement contract.
-- WP-08 implementation candidate prepared (adapter, host credential proxy, independent verifier,
-  smoke gates, and offline tests); live smoke and paid trials have not run, and exact-candidate
-  acceptance remains with the owner.
-- Complex-campaign preparation under the [implementation plan](fleet-evaluation/implementation-complex-campaigns.md):
-  WP-05 has [18 authored execution profiles over six incident families](../evals/incident-conversations/README.md)
-  plus the [owner disposition](../evals/incident-conversations/review-v2/owner-disposition.json),
-  and WP-09 has [five-case SWT](fleet-evaluation/wp09-swt-run-plan.md) and
-  [five-case Harbor/Terminal-Bench](fleet-evaluation/wp09-terminal-runplan.md) proposals.
-  [verified] Harbor manifest validation stops because the frozen wheel digest differs from the
-  lockfile. The [campaign report](fleet-evaluation/campaign-report.md) covers measurement, billing, and review.
-- WP-04/05, WP-10, and WP-13 pre-refactor trial results and Windows preparation records are
-  retired in the working tree; WP-12's 64 GCP cases remain in
-  ([pilot and template](../evals/oracles/gcp/README.md), [catalog](../evals/oracles/gcp/CATALOG.md)),
-  and WP-15's [Coder Eval experiment](fleet-evaluation/coder-eval.md) waits for the first useful
-  comparison. WP-03 remains deferred under EVAL-015.
-
+**Status:** `deferred` by the owner on 2026-11-14. The comparison tool and native measurement baseline are complete. WP-08 still needs live smoke, paid trials and owner acceptance. The [Harbor pilot](fleet-evaluation/wp09-terminal-runplan.md) is blocked on a frozen wheel digest that differs from the lockfile. WP-03 remains under EVAL-015, and the [Coder Eval experiment](fleet-evaluation/coder-eval.md) waits for the first useful comparison.
 **Owner:** The human owner accepts scope, run conditions and exact candidates; a maintainer session owns
 scenario and measurement design; implementation and lab owners are assigned per delivery package.
 **Outcome:** A reviewable evaluation specification covers ITBench-Lite, SREGym, repository repair,
 test generation, selected terminal tasks, GCP managed-service/migration and GKE evaluations, actual
 fleet integration, Coder Eval runner assessment and later Microsoft AIOpsLab, with traceable evidence,
 acceptance tests, delivery phases and explicit open decisions.
-**Next action:** None until the owner reopens a named work package for a concrete candidate or evaluation decision. On reopening, select its bounded scope, runtime and applicable budget under [the follow-through plan](fleet-evaluation/run-plan-followthrough.md) or [WP-08 operator commands](fleet-evaluation/wp08-operator.md), recalibrate the judge before any rubric-graded campaign (`1d92654f` changed judge identity), and capture a fresh baseline on current `main`. Independently tracked tickets retain their own dispositions.
+**Next action:** The owner must reopen a named package and confirm its candidate, host, scope and remaining budget before execution. The prior USD 40 cap was shared across packages, including retries and judges. Windows WP-04 and Docker-based WP-09 were deferred. Consult the [archived campaign decisions](https://github.com/latent-sre/save-toolkit/blob/f13c8154084cef59f0fb9281505627213605c887/docs/fleet-evaluation/run-plan-followthrough.md) for exact trial and stop limits. Recalibrate the judge before a rubric-graded campaign (`1d92654f` changed judge identity) and capture a fresh baseline on current `main`. Independently tracked tickets retain their own dispositions.
 **Evidence:** [Specification](fleet-evaluation/README.md); [EVAL-011 closeout](reviews/2026-10-10-eval-011-closeout.md). Pre-refactor WP-02, WP-04/05, WP-08, WP-10, WP-13, follow-through, and Windows-prep records were removed on 2026-11-22 and remain at the [pre-removal snapshot](https://github.com/latent-sre/save-toolkit/tree/812aab80c4336f629679b25dc86f839d1969ff52/docs/reviews); integration and behavioral results remain unverified on current `main`.
 **SRE task:** Compare exact agent candidates on realistic incidents and engineering tasks, see what
 improved or regressed, and distinguish failed behavior from an instrument that could not measure.
@@ -209,8 +212,8 @@ track is relabelled as scheduling only.
 parity comparison. Then a maintainer follows the
 [parity run plan](fleet-evaluation/run-plan-inspect-native-parity.md) on a host with Claude
 credentials and a current judge calibration, and files the comparison under `docs/reviews/`.
-**Evidence:** none yet; the [decision](decisions/2026-11-02-inspect-orchestrates-native-runner.md)
-records the design and its rollback.
+**Evidence:** none yet; [`evals/inspect_fleet.py`](../evals/inspect_fleet.py) implements the Inspect
+task wrapper.
 **SRE task:** Read one `inspect view` log of a fleet regression instead of a directory of records,
 trusting it only once it is known to say what the native batch says.
 
@@ -275,31 +278,6 @@ the operational-contract report used by merged PR #237) were removed on 2026-11-
 **SRE task:** Get a useful next check or closeout without mistaking a helper's completed assignment
 or an untimed aggregate for evidence of incident recovery or cause.
 
-<a id="copilot-harness-001--decide-fleet-delegation-on-the-default-copilot-harness"></a>
-
-### COPILOT-HARNESS-001 — verify workspace delegation on the default Copilot harness
-
-**Status:** `active` (2026-11-12). The workspace projection retains the `agent` tool and omits
-Local-only child lists and handoffs. Retirement of the installable Copilot plugin closes its
-installation, plugin-hook, and plugin-command acceptance cases.
-**Owner:** The human owner decides the supported workspace delegation contract. A maintainer
-session owns the generator and lane text.
-**Outcome:** An SRE can tell which helpers a workspace agent can invoke, what access those helpers
-receive, and whether the parent can resume the work.
-**Next action:** Open the checkout in the default Copilot harness and confirm the agents and skills
-resolve from `.github/`. Verify the effective tool inventory, instruction delivery, permitted and
-excluded helper invocations, and parent continuation. Check the qualified browser tool names and
-visual readback with the dedicated Grafana Viewer session. Exercise the agent-scoped terminal
-hook separately on the workspace command preview before any decision to enable it. If the host
-cannot enforce the requested child list, return that limitation to the owner for a decision
-about workspace delegation.
-**Evidence:** The [November harness research](reviews/2026-11-14-copilot-harness-migration-research.md)
-and [three-harness comparison](reviews/2026-11-14-three-harness-comparison.md) document the
-examined host versions and conversion limits. [unverified] Effective child restrictions and
-browser tool availability for the workspace agents on the default harness remain to be established.
-**SRE task:** Use a workspace agent for a delegated lookup and know who can receive the request
-and return the result.
-
 ### PCF-DEPLOY-001 — give pcf-deploy an Apps Manager path for SREs without the cf CLI
 
 **Status:** `deferred` (2026-11-08); the owner deferred this from the skill review (`pcf-deploy`
@@ -307,8 +285,7 @@ was later merged into `pcf-ops`).
 **Owner:** Save Toolkit maintainers; a maintainer session owns the skill text.
 **Outcome:** Where Apps Manager offers an equivalent, `pcf-ops` deployment plans state that path beside the
 `cf` command, and name the steps that still need the CLI.
-**Next action:** None until the owner schedules it. Then confirm which steps Apps Manager supports
-on the team's foundation version before writing them. Also confirm on the team's foundation that
+**Next action:** None until the owner schedules it. The [deployment reference](../skills/pcf-ops/references/deploys-scaling-and-rollback.md) already gives the Apps Manager route for revision rollback. Verify that route and the remaining deployment steps on the team's foundation, then document missing equivalents and CLI-only steps. Also confirm on the team's foundation that
 app events appear on the app **Overview** page, as Broadcom documents; `pcf-ops` now sends
 responders there instead of to a separate Events view.
 **Evidence:** [sourced] Broadcom's [Elastic Application Runtime 10.4 Apps Manager guide](https://techdocs.broadcom.com/us/en/vmware-tanzu/platform/elastic-application-runtime/10-4/eart/manage-apps.html)

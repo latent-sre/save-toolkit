@@ -20,8 +20,8 @@ implementation, so this package uses a fixed baseline. Refresh source claims at 
 | [Lockfile](../../uv.lock) | [verified] 2026-11-02: inspect-ai 0.3.287 and inspect-swe 0.2.72 are locked; this does not prove current environment installation |
 | [Incident skill](../../skills/incident-investigation/SKILL.md) | [verified] Human advice, discriminating checks, board continuity, existing TLC/ITO and evidence-bound recovery requirements |
 | [Stack guidance](../../skills/stack-profile/SKILL.md) | [verified] PCF/on-prem and GCP context; benchmark Kubernetes labs do not redefine the production stack |
-| [Judge ADR](../decisions/2026-09-01-rubric-judge-evaluation-contract.md) | [verified] Accepted contract and historical rationale; do not silently rewrite it |
-| [Harness threat model](../decisions/2026-10-03-eval-harness-threat-model.md) | [verified] Proposed local measurement boundary, not proof of hostile-code containment |
+| [Rubrics](../../evals/rubrics.yaml) | [verified] Rubric definitions graded by `evals/judge.py` |
+| [Result rules](../../evals/probe/rules.py) | [verified] Local verdict rules and evaluation boundary, not proof of hostile-code containment |
 | Modernization record (archived in Git history) | [sourced] Historical Inspect pilot rationale and tests; those dated results are not fresh acceptance of this plan |
 
 Counts came from parsing the selected YAML and reading source in the fixed worktree. No paid model,
@@ -119,7 +119,7 @@ original provenance; this section records what changed.
 
 | Source | Observation |
 |---|---|
-| [Native runner](../../evals/build_probe.py) | [verified] 3,832 lines. Result-recording defects are listed in the accepted [threat-model ADR](../decisions/2026-10-03-eval-harness-threat-model.md)'s Context; none of AC-03/04/05/18/22/24 passes as written today |
+| [Native runner](../../evals/build_probe.py) | [verified] 3,832 lines. Earlier result-recording defects were recorded in the archived 2026-10-03 threat-model review; none of AC-03/04/05/18/22/24 passed as written at that baseline |
 | Saved runs under `.eval-runs/` | [verified] No record carries a format version, timestamp or attempt ID; five summary shapes; CLI and host are recorded only since 2026-10-04 (95 of 1,222 rows). 1,368 of 1,562 run folders could not be read from the owner's everyday account, because `tempfile.mkdtemp` folders are owner-only on Windows (reproduced on Python 3.14.7) |
 | [Coder Eval releases](https://github.com/UiPath/coder_eval/releases) | [sourced] The inspected commit `0fa062a2` is release v0.12.10 (2026-10-03); v0.12.11 followed on 2026-10-05. Apache-2.0. The cited adapter, criteria and Harbor files are unchanged since the pin |
 | [Coder Eval configuration](https://github.com/UiPath/coder_eval/blob/0fa062a25e6db7cf76edc487cab6967ebe5c55bf/src/coder_eval/config.py) and [Claude adapter](https://github.com/UiPath/coder_eval/blob/0fa062a25e6db7cf76edc487cab6967ebe5c55bf/src/coder_eval/agents/claude_code_agent.py) | [sourced] Telemetry to Azure Application Insights is on by default; the adapter always denies ToolSearch and defaults `setting_sources` to the project. It authenticates with `ANTHROPIC_API_KEY` or a cached `claude login` session, requires Python 3.13 or later, and its Docker driver mounts `~/.claude` unless `CODER_EVAL_NO_CLAUDE_MOUNT=1` |

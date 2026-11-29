@@ -49,10 +49,8 @@ Existing results retain their original fingerprints; do not rewrite them to appe
 against the new definitions. Changed identities can require a new measurement baseline, but this
 design does not authorize live runs merely to establish one.
 
-[sourced] The [one-runner decision](../decisions/2026-09-03-one-eval-runner.md) deliberately removed
-split-based selection after it disagreed with documented run cadence. The design must make selected
-membership visible rather than recreate that ambiguity. Accepted decisions remain unchanged; the
-new native selection input needs a narrow proposed successor before implementation.
+[sourced] Earlier runner versions removed split-based selection after it disagreed with documented
+run cadence. The design keeps selected membership explicit rather than recreating that ambiguity.
 
 ## Goals and boundaries
 
@@ -445,10 +443,9 @@ behavior only, not the proposed interfaces or live model performance.
 
 ## Decisions, assumptions, and weakest point
 
-**Decision:** the owner authorized implementation of this design. The
-[narrow ADR successor](../decisions/2026-10-25-explicit-native-selections.md) records the selection
-contract change. Campaign execution still needs its existing exact-run decision; implementing
-candidate acceptance remains separate.
+**Decision:** the owner authorized implementation of this design and explicit native selection
+inputs. Campaign execution still needs its exact-run decision; implementing candidate acceptance
+remains separate.
 
 **Assumptions:** [unverified] maintainers have recurring workflows that benefit from the five initial
 suites; no usage timing has been measured. [verified] the existing catalog and reporter provide the

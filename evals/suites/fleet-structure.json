@@ -5,7 +5,6 @@
   "tests": [
     "scripts/test_check_links.py",
     "scripts/test_fleet_frontmatter.py",
-    "scripts/test_gate_a.py",
     "scripts/test_platform_adapters.py"
   ],
   "native_scenarios": [

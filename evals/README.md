@@ -5,7 +5,7 @@ Find the relevant checks here, then use the existing runner for that kind of wor
 | Layer | What it establishes | Entry point |
 |---|---|---|
 | Structural checks | Fleet wiring, assets, links, and generated adapters are well formed | `python scripts/gate_a.py` |
-| Offline tests | Behavior of the shipped code covered by the `scripts/` pytest suite | `python scripts/local_tests.py` |
+| Offline tests | Behavior of the shipped code covered by the `scripts/` pytest suite | `python -m pytest -q scripts` |
 | Native evals | Agent behavior on explicit scenarios and a particular model/host | `python evals/build_probe.py` |
 | Benchmark campaigns | Results under each adapter's admitted case and execution profile | [Campaign guides](docs/running.md#run-it) |
 
@@ -28,15 +28,12 @@ python evals/catalog.py tracks
 python evals/catalog.py coverage
 python evals/catalog.py check
 
-python scripts/local_tests.py --suite readonly-guard -n 0
-python scripts/local_tests.py                 # scripts/ CI suite
+python -m pytest -q scripts                   # scripts/ CI suite
 python evals/build_probe.py validate          # offline scenario validation
 ```
 
 Use `show` to see what a suite contains. For example, `python-craft` contains native scenarios,
-while `readonly-guard` contains pytest files. The local test runner needs a selection with at
-least one pytest file. Repeated `--suite` options combine files once, and receipts record filters
-such as `-k`. Use `coverage` to find unassigned cases or files. [Capability map](docs/coverage.md)
+while `readonly-guard` contains pytest files. Use `coverage` to find unassigned cases or files. [Capability map](docs/coverage.md)
 
 `tracks` distinguishes existing runners/adapters from inactive proposals, planned integrations, and
 independent sandboxes. It does not activate them. `campaigns` links actual selection manifests;

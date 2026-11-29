@@ -10,7 +10,7 @@ application impact, review a change, tune an alert, or write a runbook.
 ## Install
 
 The fleet is not distributed to Codex, which picks up the root [`AGENTS.md`](AGENTS.md) when
-working in this repository ([ADR](docs/decisions/2026-08-23-retire-codex-distribution-target.md)).
+working in this repository.
 
 ### Claude Code
 
