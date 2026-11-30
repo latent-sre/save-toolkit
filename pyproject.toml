@@ -28,21 +28,21 @@ test = [
     "pytest-xdist>=3.8.0",
     "pytest-timeout>=2.4.0",
     "pytest-socket>=0.8.1",
-    "hypothesis>=6.170.17",
+    "hypothesis>=6.170.22",
     "pydantic>=2.14.4",
     "types-PyYAML>=6.0.12.20260906",
     "ruff>=0.17.6",
     "mypy>=2.4.0",
-    "pyyaml>=6.0.3",
+    "pyyaml>=6.0.4",
 ]
 # Optional eval-adapter runtime dependencies (`uv sync --locked --group evals`).
 evals = [
     "fastapi>=0.165.0",
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "jsonschema>=4.26.0",
-    "inspect-ai>=0.3.291",
-    "inspect-swe>=0.3.2",
-    "anthropic>=2.12.0",
+    "inspect-ai>=0.3.292",
+    "inspect-swe>=0.3.3",
+    "anthropic>=2.14.0",
     "docker>=7.2.0",
 ]
 # Optional WP-08 SWE-bench evaluation environment, approved by its run plan.
@@ -50,7 +50,7 @@ swebench = [
     "swebench>=5.0.2",
     "docker>=7.2.0",
     "pydantic>=2.14.4",
-    "pyyaml>=6.0.3",
+    "pyyaml>=6.0.4",
 ]
 # Optional independent SWT worker environment. evals/swt_adapter/verifier.py admits exactly the
 # versions pinned here and reads them from this group. Conflicts below keep the group out of the project
@@ -65,7 +65,7 @@ swt = [
     "tqdm==4.70.1",
     "unidiff==1.0.1",
     "pydantic>=2.14.4",
-    "pyyaml>=6.0.3",
+    "pyyaml>=6.0.4",
     "pytest>=9.1.1",
 ]
 # Optional WP-09 Harbor SDK environment, Apache-2.0. evals/harbor_adapter/contracts.py reads this
@@ -74,7 +74,7 @@ swt = [
 # Conflicts below keep it out of the project environment: install it with
 # `uv sync --locked --only-group harbor` into a separate UV_PROJECT_ENVIRONMENT.
 harbor = [
-    "harbor==0.26.0",
+    "harbor==0.27.0",
     "pytest>=9.1.1",
 ]
 
