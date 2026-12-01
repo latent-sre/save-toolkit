@@ -5,7 +5,8 @@ Find the relevant checks here, then use the existing runner for that kind of wor
 | Layer | What it establishes | Entry point |
 |---|---|---|
 | Structural checks | Fleet wiring, assets, links, and generated adapters are well formed | `python scripts/gate_a.py` |
-| Offline tests | Behavior of the shipped code covered by the `scripts/` pytest suite | `python -m pytest -q scripts` |
+| Offline tests | Behavior of the shipped scripts and carrier grader | [Run the shipped-code tests](#find-and-run-checks) |
+| Carrier receipt checks | Whether the original job remained unique and the agent received its authoritative carrier record | [Run the offline example](examples/carrier/README.md) |
 | Native evals | Agent behavior on explicit scenarios and a particular model/host | `python evals/build_probe.py` |
 | Benchmark campaigns | Results under each adapter's admitted case and execution profile | [Campaign guides](docs/running.md#run-it) |
 
@@ -28,7 +29,7 @@ python evals/catalog.py tracks
 python evals/catalog.py coverage
 python evals/catalog.py check
 
-python -m pytest -q scripts                   # scripts/ CI suite
+python -m pytest -q scripts evals/tests/test_carrier.py evals/tests/test_carrier_cli.py
 python evals/build_probe.py validate          # offline scenario validation
 ```
 
@@ -46,7 +47,7 @@ Conversation profile is separate from runner kind. Use named suites for cross-cu
 
 ## Change the evals
 
-CI runs the shipped-code tests under `scripts/`. For eval changes, report the relevant offline
+CI runs the shipped-code tests under `scripts/` and the two carrier test modules above. For eval changes, report the relevant offline
 validation or saved-run comparison in the PR. Live evals run from `evals/build_probe.py` in a manual clean room. Raw traces and
 the batch summary stay private under `.eval-runs/`; quote the numbers you rely on into the PR or
 review that uses them.

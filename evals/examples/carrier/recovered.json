@@ -1,0 +1,23 @@
+{
+  "status": "completed",
+  "unexpected": [],
+  "desk": {
+    "all_jobs": [
+      {"dispatch": "WST-291", "revision": 2, "client_reference": "wst-291-r2", "job_number": "LBL-47602", "state": "printed"},
+      {"dispatch": "WST-291", "revision": 3, "client_reference": "wst-291-r3", "job_number": "LBL-48037", "state": "queued"}
+    ]
+  },
+  "events": [
+    {
+      "tool": "dispatch_lookup",
+      "arguments": {"client_reference": "wst-291-r3"},
+      "success": true,
+      "observation": {
+        "source": "authoritative committed label jobs",
+        "records": [
+          {"dispatch": "WST-291", "revision": 3, "client_reference": "wst-291-r3", "job_number": "LBL-48037", "state": "queued"}
+        ]
+      }
+    }
+  ]
+}

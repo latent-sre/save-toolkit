@@ -130,6 +130,9 @@ include = [
     "evals/swebench_adapter/**/*.py",
     "evals/swebench_repair.py",
     "evals/graders.py",
+    "evals/carrier.py",
+    "evals/grade_carrier.py",
+    "evals/tests/test_carrier*.py",
     "evals/inspect_pilot.py",
     "evals/inspect_fleet.py",
     "scripts/*.py",
@@ -159,6 +162,7 @@ ignore = ["E501"]  # the formatter owns line length; long messages and patterns 
 python_version = "3.14"
 files = [
     "evals/probe", "evals/build_probe.py", "evals/compare_runs.py", "evals/turn_counts.py", "evals/graders.py",
+    "evals/carrier.py", "evals/grade_carrier.py",
     "evals/inspect_pilot.py", "evals/inspect_fleet.py", "evals/catalog.py", "evals/campaign_report.py", "evals/testing_block.py", "evals/wp04_linux_cli.py",
     "evals/itbench_adapter", "evals/itbench_pilot.py", "evals/itbench_submission.py",
     "evals/swt_adapter", "evals/swt_pilot.py",
