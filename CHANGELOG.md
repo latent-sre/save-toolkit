@@ -26,8 +26,9 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   guides retain host and task-selection requirements.
 - The PR template points to the contributor checks. The eval guides use current suite selections
   and flag the frozen Harbor manifest mismatch before operators start a pilot.
-- The fleet guide links each role to its Claude tool grants and distinguishes guarded shell access
-  from the standard Copilot workspace profiles.
+- The README links to the agent and skill directories and explains how shell access differs
+  between Claude Code and Copilot. The shorter fleet guide keeps shared approval and evidence
+  rules together, with instruction-authoring guidance in `CONTRIBUTING.md`.
 - Claude Code's manual `/save-toolkit:adr <decision>` scaffolds a proposed decision record from
   plain text. The probe argument and marker are retired.
 - Contributor guidance drops the failure-dossier requirement for handoff changes and scopes
