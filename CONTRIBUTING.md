@@ -7,7 +7,10 @@ virtual environment for the commands below.
 
 ## 2. Make the change
 
-Follow the [fleet rules](AGENTS.md). After editing `agents/` or `skills/`, run
+Follow the [fleet rules](AGENTS.md). Keep change history and review annotations out of agent,
+skill, and command instructions.
+
+After editing `agents/` or `skills/`, run
 `python scripts/generate_platform_adapters.py --write` and commit the generated files alongside the source.
 
 ## 3. Verify in proportion to the change
