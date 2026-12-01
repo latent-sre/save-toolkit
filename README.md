@@ -59,3 +59,9 @@ Grafana setting in the environment, even an empty one, makes the helper skip the
 <a id="contribute"></a>
 
 [Contributing](CONTRIBUTING.md) · [Fleet rules](AGENTS.md) · [Roadmap](docs/fleet-roadmap.md)
+
+To report a repeated agent mistake, include the host, installed plugin version or workspace
+revision, the request, the expected action, and what happened. For example, “In Claude Code
+with Save Toolkit `<version>`, I twice asked for a postmortem with follow-ups. I expected a
+draft from the incident notes. Both times the scribe started a knowledge closeout.”
+[How to repair an agent or skill](skills/agent-authoring/SKILL.md#repair-the-part-that-failed)
