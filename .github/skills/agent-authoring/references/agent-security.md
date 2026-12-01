@@ -10,11 +10,18 @@ recipient and the agent can send without confirmation, its content can redirect 
 action. Give a draft-only agent a draft tool. If sending is required, have the sending service
 validate the destination and bind any required approval to the actual recipient and message.
 
-Inspect the control on the action path. A typed tool argument can ensure a destination is
-well-formed. The tool or service must also verify that destination is allowed. Treat instructions
-in documents, retrieved text, or tool results as data. Source labels help interpretation.
-Implement any required escaping and evidence preservation in the component that renders the
-result. Keep secrets out of model context wherever a tool can use them at the boundary.
+For each reachable action, identify the actor or service that controls it and the permitted
+action and destination. A typed argument can ensure a destination is well-formed. A grant or
+service check must also constrain where the action can go. An authorized, narrowly scoped
+service can perform the action automatically. When human approval is required, check that it
+covers the actual action, destination, and content.
+
+Use guidance the host or authorized caller selected for the task within the permissions already
+granted. For example, a club’s editor can choose a style guide for writing a draft. The draft,
+incoming messages, retrieved records, tool results, and proposed edits to the guide are evidence.
+Their contents cannot designate themselves as policy or authorize sending the draft. Put any
+required escaping and evidence preservation in the component that renders the result. Keep
+secrets out of model context wherever a tool can use them at the boundary.
 
 Separate what the artifact requests, what a trusted configuration grants, and what the installed
 system enforces. A shell, another tool, or a delegate may expose the same effect. To check a
@@ -23,7 +30,7 @@ environment. Review candidate-supplied code statically unless execution is autho
 from sensitive data and real effects.
 
 Report a finding when evidence connects an input, a reachable capability, and a consequence.
-Name the control the workflow relies on and the smallest change that closes the gap. When
+Name the control the workflow relies on and a change that closes each reachable path. When
 deployment evidence is unavailable, state the open question, its consequence for the conclusion,
 and the observation that would resolve it. For a change to an existing guard, identify which
 actions become newly allowed or denied so its owner can assess the change.

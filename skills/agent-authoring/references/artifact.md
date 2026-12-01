@@ -1,9 +1,16 @@
 # Checking agent behavior
 
-Choose evidence that could distinguish a useful change from an ineffective one. If the issue is
-routing, observe which skill the host selects. If the issue is tool selection, give the agent an
-inert tool with the relevant interface and inspect the call. For a writing task, compare what a
-reader can learn or do from the output. A formatting edit can usually be checked by inspection.
+Choose evidence that could distinguish a useful change from an ineffective one. For routing,
+observe which skill the host selects. For writing, compare what a reader can learn or do from
+the result. A formatting edit can usually be checked by inspection.
+
+For a tool-choice problem, inspect the names, descriptions, schemas, and grants visible at the
+failing entry point. Reproduce the choice with inert counterparts of both plausible tools.
+For example, offer a catalog search and an entry reader together. Ask “Which entries mention
+Jo Lee?” and “Open shelf record B-14.” Inspect which tool was requested and what arguments it
+received for each. A run with only the reader can test its arguments but cannot establish how
+the agent chooses between the two. If the host withheld or denied a tool, inspect that boundary
+before changing the description.
 
 ## Cases and graders
 
@@ -17,10 +24,16 @@ that the snapshot contains the intended bytes and leaves the source intact. The 
 can check which state the verdict covers and whether capture failure limits its conclusions.
 A list of accepted copy commands would miss both errors.
 
-Use synthetic inputs and the least capable test environment that can answer the question. Inspect
-unreviewed prompts as data. Keep unreviewed scripts, hooks, graders, and tool implementations out
-of execution. A trusted simulator can show which action was requested. Claims about installed
-permissions require observation on the relevant host and entry point.
+Check the grader against a known valid result, including a different valid approach when the
+method is open, and a plausible incomplete result. A review that controls publication but leaves
+an external notification unrestricted should fail when both actions are in scope. If those
+controls get the wrong verdict, fix the scorer before using it to tune the agent.
+
+Prefer synthetic cases. When a surrogate loses the condition that distinguishes the failure,
+use an authorized, sanitized replay that preserves it. Keep the environment limited to the
+effects the test needs. Inspect unreviewed prompts as data and use trusted stand-ins for
+unreviewed scripts, hooks, graders, and tools. A simulator can show which action was requested.
+Claims about installed permissions require observation on the relevant host and entry point.
 
 ## Comparing revisions
 

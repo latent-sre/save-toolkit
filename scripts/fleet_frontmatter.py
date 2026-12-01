@@ -6,8 +6,7 @@ PyYAML's safe loader gives the values Claude Code and Copilot see, so a scalar t
 (an unquoted `description` with `: ` inside it) is rejected here with its line number. Two fleet
 rules sit on top of YAML: a duplicate key is an error, and keys are strings. The safe loader follows
 YAML 1.1 typing, which is stricter than a YAML 1.2 host for `yes`/`no`/`on`/`off` and a few numeric
-spellings; a reader that must match both hosts checks the spelled text (check_links' manual-only
-rule does).
+spellings. Invocation controls require a boolean spelled plainly as `true` or `false`.
 
 The module also owns the lexical conventions the grammar's readers share: component names, tool
 grants, and the spellings of the plugin's runtime root.
@@ -46,14 +45,19 @@ class ParsedFrontmatter(NamedTuple):
     body: str
     raw_lines: tuple[str, ...]
     problems: tuple[str, ...]
-    # Per key: "plain", "double-quoted", "single-quoted", "block" (`|` or `>`), "list" or "mapping".
-    styles: dict[str, str]
+    value_nodes: dict[str, yaml.Node]
 
+    @property
+    def styles(self) -> dict[str, str]:
+        return {key: _style(node) for key, node in self.value_nodes.items()}
 
-# Skills that must carry `disable-model-invocation: true`. Single-sourced here so
-# check_links.py (validation) and generate_platform_adapters.py (projection) cannot
-# drift; both import this name and keep a module attribute for test compatibility.
-MANUAL_ONLY = {"pcf-deploy"}
+    def is_plain_boolean(self, key: str) -> bool:
+        """Whether the field uses the checker's unambiguous lowercase boolean spellings."""
+        node = self.value_nodes.get(key)
+        return (
+            isinstance(self.fields.get(key), bool) and isinstance(node, yaml.ScalarNode)
+            and node.style is None and node.value in {"true", "false"}
+        )
 
 
 class ToolGrant(NamedTuple):
@@ -185,7 +189,7 @@ def parse(text: str, source: str | Path, *, mode: Mode = "strict") -> ParsedFron
         body += "\n"
 
     fields: dict[str, FrontmatterValue] = {}
-    styles: dict[str, str] = {}
+    value_nodes: dict[str, yaml.Node] = {}
     # The block ends with a line break in the file (the closing fence follows it), so the host sees
     # one; without it a clip-chomped block scalar (`|`, `>`) would lose its final newline here.
     loader = yaml.SafeLoader("\n".join(raw_lines) + "\n")
@@ -215,11 +219,14 @@ def parse(text: str, source: str | Path, *, mode: Mode = "strict") -> ParsedFron
                 line, detail = _yaml_error_detail(exc)
                 _problem(problems, mode, source_name, line, f"invalid frontmatter YAML: {detail}")
                 continue
+            if (key == "metadata" and isinstance(value_node, yaml.MappingNode)
+                    and isinstance(value, dict) and len(value_node.value) != len(value)):
+                _problem(problems, mode, source_name, _line(value_node), "duplicate key in frontmatter metadata")
             fields[key] = value
-            styles[key] = _style(value_node)
+            value_nodes[key] = value_node
     finally:
         loader.dispose()
-    return ParsedFrontmatter(fields, body, raw_lines, tuple(problems), styles)
+    return ParsedFrontmatter(fields, body, raw_lines, tuple(problems), value_nodes)
 
 
 def parse_file(path: Path, *, mode: Mode = "strict") -> ParsedFrontmatter:

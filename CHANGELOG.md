@@ -22,6 +22,10 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Update the agent-authoring guide for different task shapes, delegated instruction delivery,
+  and tool-choice diagnosis. The skill checker accepts natural descriptions, optional license
+  and metadata, and manual-only skills. The security-review grader requires a concrete control
+  for each reachable action.
 - The software engineer raises material design trade-offs before implementation and owns
   reversible decisions within the task. The contributor guide asks for a representative case
   when instructions change behavior, and the fleet guide routes recurring agent mistakes to agent-authoring.

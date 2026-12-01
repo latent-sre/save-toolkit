@@ -17,6 +17,8 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 import fleet_frontmatter
 
 PLUGIN_NAME = "save-toolkit"
@@ -60,9 +62,6 @@ GITATTRIBUTES_REQUIRED_EOL = (
     ".gitattributes", "*.md", "*.py", "*.sh", "*.ps1", "*.yml", "*.yaml", "*.json",
     "*.toml", "*.patch",
 )
-# Single-sourced from fleet_frontmatter so validation and projection cannot drift.
-# Kept as a module attribute because tests reference adapters.MANUAL_ONLY.
-MANUAL_ONLY = fleet_frontmatter.MANUAL_ONLY
 GUARDED_AGENTS = {"sre-assistant", "principal-engineer"}
 COPILOT_AGENT_PROMPT_MAX_CHARS = 30_000
 # Owner's working budget for this expanded investigator; the provider ceiling remains above.
@@ -230,16 +229,25 @@ def render_copilot_agent(source: Path, *, command_preview: bool = False) -> str:
 
 def _portable_skill(source: Path) -> str:
     parsed = fleet_frontmatter.parse_file(source)
-    fields = parsed.fields
-    explicit = str(fields.get("name")) in MANUAL_ONLY or fields.get("disable-model-invocation") is True
-    note = "> This skill is explicit-only through Copilot's frontmatter switch.\n\n" if explicit else ""
-    return (
-        "---\n"
-        + adapt_text("\n".join(parsed.raw_lines))
-        + "\n---\n\n"
-        + note
-        + adapt_text(parsed.body)
-    )
+    header = "\n".join(parsed.raw_lines)
+    # Rewrite host addressing only in prose. License terms and metadata are author data.
+    fields = parsed.fields.copy()
+    prose_spans = set()
+    for key in ("description", "argument-hint", "compatibility"):
+        value = fields.get(key)
+        if isinstance(value, str) and (adapted := adapt_text(value)) != value:
+            fields[key] = adapted
+            node = parsed.value_nodes[key]
+            prose_spans.add((node.start_mark.index, node.end_mark.index))
+    if prose_spans:
+        for start, end in sorted(prose_spans, reverse=True):
+            header = header[:start] + adapt_text(header[start:end]) + header[end:]
+        # An alias can share a scalar between prose and metadata. Preserve the authored layout
+        # when it gives the intended fields, and emit independent YAML values when it cannot.
+        projection = fleet_frontmatter.parse(f"---\n{header}\n---\n", source, mode="lenient")
+        if projection.problems or projection.fields != fields:
+            header = yaml.safe_dump(fields, allow_unicode=True, sort_keys=False).removesuffix("\n")
+    return f"---\n{header}\n---\n\n" + adapt_text(parsed.body)
 
 
 def _is_runtime_byproduct(path: Path) -> bool:

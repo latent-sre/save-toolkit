@@ -194,10 +194,6 @@ class LinkCheckerTests(Fixture):
             "unmatched-single-hint": must_replace(
                 CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', "argument-hint: 'the probe"
             ),
-            "missing-triggers": must_replace(CLEAN_FRONTMATTER, "Triggers:", "Use when"),
-            "one-trigger": must_replace(
-                CLEAN_FRONTMATTER, ', "inspect this probe"', ""
-            ),
             "over-1024": must_replace(
                 CLEAN_FRONTMATTER, "A clean probe skill.", "x" * 1025
             ),
@@ -256,31 +252,67 @@ class LinkCheckerTests(Fixture):
             failures,
         )
 
-    def test_manual_only_control_is_required_inside_frontmatter_and_cannot_widen(self):
-        manual_frontmatter = must_replace(
-            must_replace(CLEAN_FRONTMATTER, "name: probe-skill", "name: pcf-deploy"),
-            'argument-hint: "[the probe]"',
-            'argument-hint: "[the probe]"\ndisable-model-invocation: true',
-        )
-        self.assertEqual([], self.check_frontmatter(manual_frontmatter, "pcf-deploy"))
+    def test_skill_descriptions_allow_natural_prose_and_examples(self):
+        for description in (
+            "Use when a validation probe fails.",
+            'Inspect a validation probe. Triggers: "check this probe".',
+        ):
+            with self.subTest(description=description):
+                self.assertEqual([], self.check_frontmatter(
+                    f"---\nname: probe-skill\ndescription: >-\n  {description}\n---\n"
+                ))
 
-        without_control = must_replace(manual_frontmatter, "disable-model-invocation: true\n", "")
-        for case, frontmatter in (("missing", without_control),
-                                  ("moved", without_control + "\ndisable-model-invocation: true")):
-            with self.subTest(case=case):
-                self.root = Path(self._tmp.name) / case
-                self.assertTrue(any("manual-only skill must contain frontmatter" in item
-                                    for item in self.check_frontmatter(frontmatter, "pcf-deploy")))
+    def test_skill_license_and_metadata_are_optional(self):
+        for fields in (
+            "",
+            "license: Apache-2.0\n",
+            "metadata: {}\n",
+            'metadata:\n  author: Release Team\n  version: "1.0"\n  tag: ""\n',
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual([], self.check_frontmatter(
+                    must_replace(CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"\n', fields)
+                ))
 
-        self.root = Path(self._tmp.name) / "widened"
-        failures = self.check_frontmatter(must_replace(
-            CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"',
-            'argument-hint: "[the probe]"\ndisable-model-invocation: true',
-        ))
-        self.assertTrue(any("may disable model invocation" in item for item in failures))
-        # The message must name the current roster, not a stale pair: a reader who trips this needs
-        # to know which skills the exception actually covers.
-        self.assertTrue(any(all(name in item for name in check_links.MANUAL_ONLY) for item in failures))
+    def test_skill_license_must_be_a_nonblank_string(self):
+        for value in ('"   "', "null", "123", "[MIT]"):
+            with self.subTest(value=value):
+                failures = self.check_frontmatter(must_replace(
+                    CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', f"license: {value}"
+                ))
+                self.assertTrue(any("license:" in item and "YAML string" in item for item in failures), failures)
+
+    def test_skill_metadata_requires_distinct_string_keys_and_string_values(self):
+        for value in (
+            "null", "release", "[tag]", "{42: value}", "{version: 1}", "{key: {nested: value}}",
+            "{owner: first, owner: second}",
+        ):
+            with self.subTest(value=value):
+                failures = self.check_frontmatter(must_replace(
+                    CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', f"metadata: {value}"
+                ))
+                self.assertTrue(any("metadata" in item and "unknown frontmatter" not in item
+                                    for item in failures), failures)
+
+    def test_any_skill_can_select_its_invocation_control(self):
+        for control in (
+            "disable-model-invocation: true",
+            "disable-model-invocation: false # allow automatic discovery",
+            '"disable-model-invocation": true',
+        ):
+            with self.subTest(control=control):
+                self.assertEqual([], self.check_frontmatter(
+                    must_replace(CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', control)
+                ))
+
+    def test_invocation_control_rejects_ambiguous_and_nonboolean_values(self):
+        for value in ("yes", "no", "on", "off", '"true"', '"false"', "null", "1", "[true]"):
+            with self.subTest(value=value):
+                failures = self.check_frontmatter(must_replace(
+                    CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', f"disable-model-invocation: {value}"
+                ))
+                self.assertTrue(any("disable-model-invocation" in item and "boolean" in item
+                                    for item in failures), failures)
 
     def test_code_span_pointer_is_rejected(self):
         self.skill("# Probe\n\nRead `references/notes.md`.\n")

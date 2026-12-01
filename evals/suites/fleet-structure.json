@@ -9,7 +9,8 @@
   ],
   "native_scenarios": [
     "discovery-agent-authoring-loop-engineering",
-    "skill-direct-agent-authoring-security-review"
+    "skill-direct-agent-authoring-security-review",
+    "skill-direct-agent-authoring-tool-choice"
   ],
   "campaigns": [],
   "guides": [

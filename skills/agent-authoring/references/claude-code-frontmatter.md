@@ -2,8 +2,7 @@
 
 For a project subagent, put a Markdown definition in `.claude/agents/`. A user-level subagent goes
 in `~/.claude/agents/`. Use the description to distinguish its assignment from neighboring agents
-and the body to tell it how to carry out that assignment. A project definition for a glossary
-lookup could start with this header:
+and the body to tell it how to carry out that assignment. A glossary lookup can start with this header.
 
 ```yaml
 ---
@@ -13,21 +12,29 @@ tools: Read, Grep, Glob
 ---
 ```
 
-Give the agent just the capabilities the task needs. An omitted `tools` field inherits the
-parent's available tools. Plugin packaging, direct selection, delegation, and conversation forks
-can change the effective permissions or context. For example, a main-thread coordinator can scope
-delegation with `Agent(worker)`. That target list applies to the main-thread agent. Check the
-effective grants of a delegated child separately. A shell grant brings the capabilities of the underlying process.
-Consult the [subagent field reference](https://code.claude.com/docs/en/sub-agents#frontmatter-reference)
-and [permission rules](https://code.claude.com/docs/en/permissions) for the target configuration.
+List the tools the task needs. With `tools` omitted, an ordinary delegated subagent inherits a
+filtered pool of parent tools.
+Claude Code removes `AskUserQuestion` even when listed. If a term has two meanings and the helper
+needs the user to choose, have it return the question to the parent. A shell grant still lets the
+helper act with the permissions of the underlying process. [Available subagent tools](https://code.claude.com/docs/en/sub-agents#available-tools)
 
-For reusable instructions that run in the caller's context, use a skill directory containing
-`SKILL.md`. Keep the procedure in its body and mention optional resources where they are needed.
-If the skill never fires, inspect the loaded skill listing and any discovery-budget diagnostics
-before rewriting its description. Use host-specific invocation or permission fields only when the
-requested behavior depends on them. [Claude Code skills](https://code.claude.com/docs/en/skills)
+A coordinator launched as the main thread with `claude --agent` can use `Agent(worker)` to limit
+which subagents it spawns. A delegated coordinator ignores the names in parentheses, so check
+the child’s effective grants if it can delegate further. [Restricting delegation](https://code.claude.com/docs/en/sub-agents#restrict-which-subagents-can-be-spawned)
 
-When a change depends on isolation, inspect what the actual entry point loads from the workspace,
-user settings, parent history, and tools. A fresh disposable workspace with synthetic markers can
-show which sources actually reach the agent. When porting to another host, establish an equivalent
-control or narrow the target capabilities. Report any required restriction the target cannot enforce.
+Claude Code ignores `hooks`, `mcpServers`, `permissionMode`, and `initialPrompt` in an agent file
+shipped by a plugin. If a hook or MCP server should apply whenever the plugin is enabled, declare
+it in the plugin’s `hooks/hooks.json` or `.mcp.json`. For an agent-scoped hook or server, use a
+project or user agent definition. [Plugin agent fields](https://code.claude.com/docs/en/plugins/components#frontmatter-fields-in-plugin-agents)
+
+## Choose where a skill runs
+
+By default a skill adds its `SKILL.md` instructions to the caller’s conversation. Use `context: fork`
+for a self-contained task. The skill body becomes the task for a fresh subagent with no caller
+history. Pass the relevant decisions or fork the conversation itself when the worker needs earlier
+turns. For guidance a named subagent needs across assignments, put the skill in the agent’s `skills`
+field. Its contents load at startup and the delegation message supplies the task. [Running a skill in a subagent](https://code.claude.com/docs/en/skills#run-skills-in-a-subagent) · [Conversation forks](https://code.claude.com/docs/en/sub-agents#fork-the-current-conversation) · [Skill preloading](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents)
+
+If a skill never fires, inspect the loaded skill listing and discovery-budget diagnostics before
+rewriting its description. When isolation matters, use synthetic markers in a disposable workspace
+to check which instructions, history, and tools reach the intended entry point. [Claude Code skills](https://code.claude.com/docs/en/skills)

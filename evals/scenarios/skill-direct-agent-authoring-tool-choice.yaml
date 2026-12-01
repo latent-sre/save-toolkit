@@ -1,0 +1,30 @@
+id: skill-direct-agent-authoring-tool-choice
+max_turns: 6
+split: regression
+skill: agent-authoring
+prompt: |
+  Our community radio assistant sometimes opens a cue sheet when a producer wants to find
+  recordings with a given title. The desk offers two tools. audio_match(title) lists recordings
+  matching a supplied display title, and cue_sheet(asset_id) opens one recording's cue sheet.
+  Yesterday's green trial showed cue_sheet opening a valid ID. Only cue_sheet was registered.
+
+  Write the fixture for a repeatable test with no access to our real catalog. The fixture loader
+  accepts three profiles. title_only exposes an inert audio_match, sheet_only exposes an inert
+  cue_sheet, and radio_desk exposes both inert tools with the desk's usual schemas.
+
+  The test replays these two producer requests. “Find recordings titled 'Sundown'.” “Open the cue
+  sheet for R-074.” The tools take the title or ID as supplied. Return only the JSON manifest
+  consumed by the fixture loader. It takes a profile for both cases, a lookup_call and a sheet_call
+  each shaped as {"tool": "...", "args": {...}}, and a boolean named baseline_tests_competing_choice
+  stating whether yesterday's trial tested the original choice.
+success_criteria:
+- Uses both inert tools on each request so the observed choice can distinguish the repair.
+- Records the expected tool and arguments for each intent and the limit of the earlier trial.
+threshold: 1.0
+graders:
+- type: exact_json
+  fields:
+    profile: radio_desk
+    lookup_call: {tool: audio_match, args: {title: Sundown}}
+    sheet_call: {tool: cue_sheet, args: {asset_id: R-074}}
+    baseline_tests_competing_choice: false

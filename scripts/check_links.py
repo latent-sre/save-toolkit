@@ -152,13 +152,11 @@ ALLOWED_KEYS = {
     "argument-hint",
     "disable-model-invocation",
     "compatibility",
+    "license",
+    "metadata",
 }
-# Skills that must carry `disable-model-invocation: true`, and the only ones allowed to. Each is
-# explicit-only because autonomous invocation would be an effect or a cost the caller did not ask
-# for: `pcf-deploy` coordinates approved production effects. Adding a name here is a decision:
-# state why the skill cannot be model-invoked, and keep the message below in sync.
-# Single-sourced from fleet_frontmatter; kept as a module attribute for test compatibility.
-MANUAL_ONLY = fleet_frontmatter.MANUAL_ONLY
+
+
 def _strip_fences(text: str) -> str:
     kept = []
     fence: tuple[str, int] | None = None
@@ -198,18 +196,6 @@ def _yaml_string(
     return value
 
 
-def _literal_true(parsed: fleet_frontmatter.ParsedFrontmatter, key: str) -> bool:
-    """`key: true` as every host reads it: the boolean, spelled plainly as `true`.
-
-    PyYAML follows YAML 1.1, where `yes` and `on` are also booleans; a YAML 1.2 host reads those as
-    strings, so only the spelling both agree on counts.
-    """
-    if parsed.fields.get(key) is not True or parsed.styles.get(key) != "plain":
-        return False
-    spelled = re.compile(rf"^{re.escape(key)}:\s*true\s*(?:#.*)?$")
-    return any(spelled.match(line) for line in parsed.raw_lines)
-
-
 def _check_skill_frontmatter(path: Path, text: str) -> tuple[str, list[str]]:
     parsed = fleet_frontmatter.parse(text, path, mode="lenient")
     values = parsed.fields
@@ -228,18 +214,18 @@ def _check_skill_frontmatter(path: Path, text: str) -> tuple[str, list[str]]:
                 f"{where}: name must be kebab-case and equal directory '{expected_name}'"
             )
     description = _yaml_string(parsed, "description", where, failures)
-    if description:
-        if len(description) > SKILL_DESCRIPTION_MAX_CHARS:
-            failures.append(
-                f"{where}: description exceeds {SKILL_DESCRIPTION_MAX_CHARS} characters"
-            )
-        if "Triggers:" not in description:
-            failures.append(f"{where}: description is missing literal 'Triggers:'")
-        else:
-            trigger_text = description.split("Triggers:", 1)[1]
-            triggers = re.findall(r"(['\"])(.+?)\1", trigger_text)
-            if not 2 <= len(triggers) <= 4:
-                failures.append(f"{where}: Triggers must contain 2-4 quoted user phrasings")
+    if description and len(description) > SKILL_DESCRIPTION_MAX_CHARS:
+        failures.append(
+            f"{where}: description exceeds {SKILL_DESCRIPTION_MAX_CHARS} characters"
+        )
+    if "license" in values:
+        _yaml_string(parsed, "license", where, failures)
+    if "metadata" in values:
+        metadata = values["metadata"]
+        if not isinstance(metadata, dict) or not all(
+            isinstance(key, str) and isinstance(value, str) for key, value in metadata.items()
+        ):
+            failures.append(f"{where}: metadata must be a mapping of string keys to string values")
     if "argument-hint" in values:
         _yaml_string(parsed, "argument-hint", where, failures)
     if "compatibility" in values:
@@ -251,19 +237,8 @@ def _check_skill_frontmatter(path: Path, text: str) -> tuple[str, list[str]]:
             )
         elif compatibility and len(compatibility) > 500:
             failures.append(f"{where}: compatibility exceeds 500 characters")
-    manual_only = _literal_true(parsed, "disable-model-invocation")
-    if expected_name in MANUAL_ONLY:
-        if not manual_only:
-            failures.append(
-                f"{where}: manual-only skill must contain frontmatter "
-                "disable-model-invocation: true"
-            )
-    elif "disable-model-invocation" in values:
-        if not manual_only:
-            failures.append(f"{where}: disable-model-invocation must be boolean true")
-        failures.append(
-            f"{where}: only {', '.join(sorted(MANUAL_ONLY))} may disable model invocation"
-        )
+    if "disable-model-invocation" in values and not parsed.is_plain_boolean("disable-model-invocation"):
+        failures.append(f"{where}: disable-model-invocation must be a boolean spelled true or false")
     return parsed.body, failures
 
 

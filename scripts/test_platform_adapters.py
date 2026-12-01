@@ -389,20 +389,35 @@ class PlatformAdapterTests(unittest.TestCase):
                           encoding="utf-8")
         self.assertIn("x" * 29_000, adapters.render_copilot_agent(source))
 
-    def test_manual_skills_get_host_native_invocation_controls(self) -> None:
+    def test_skill_projection_preserves_authored_invocation_and_metadata(self) -> None:
         root = self._canonical_root()
-        for name in sorted(adapters.MANUAL_ONLY):
-            skill_dir = root / "skills" / name
-            skill_dir.mkdir(parents=True, exist_ok=True)
-            (skill_dir / "SKILL.md").write_text(
-                f"---\nname: {name}\ndescription: Manual-only probe skill.\ndisable-model-invocation: true\n---\n\n# {name}\n",
+        for name, field in (("manual-probe", "true"), ("automatic-probe", "false"), ("default-probe", None)):
+            skill = root / "skills" / name / "SKILL.md"
+            skill.parent.mkdir()
+            control = f"disable-model-invocation: {field}\n" if field else ""
+            skill.write_text(
+                f"---\nname: {name}\ndescription: &label Use /save-toolkit:probe for release checks.\n"
+                'license: "See save-toolkit:terms"\nmetadata:\n  package: "save-toolkit:probe"\n'
+                "  source-description: *label\n"
+                f"{control}---\n\nRun /save-toolkit:probe.\n",
                 encoding="utf-8",
             )
         outputs = adapters.expected_outputs(root)
-        for name in sorted(adapters.MANUAL_ONLY):
-            copilot = outputs[adapters.COPILOT_SKILLS / name / "SKILL.md"].decode("utf-8")
-            self.assertIn("disable-model-invocation: true", copilot)
-            self.assertIn("explicit-only through Copilot's frontmatter switch", copilot)
+        for name, invocation in (("manual-probe", True), ("automatic-probe", False), ("default-probe", None)):
+            with self.subTest(name=name):
+                projected = adapters.COPILOT_SKILLS / name / "SKILL.md"
+                skill = fleet_frontmatter.parse(outputs[projected].decode("utf-8"), projected)
+                if invocation is None:
+                    self.assertNotIn("disable-model-invocation", skill.fields)
+                else:
+                    self.assertIs(skill.fields["disable-model-invocation"], invocation)
+                self.assertEqual("Use /probe for release checks.", skill.fields["description"])
+                self.assertEqual("See save-toolkit:terms", skill.fields["license"])
+                self.assertEqual(
+                    {"package": "save-toolkit:probe", "source-description": "Use /save-toolkit:probe for release checks."},
+                    skill.fields["metadata"],
+                )
+                self.assertEqual("Run /probe.\n", skill.body)
 
     def test_claude_manifest_and_hook_contracts(self) -> None:
         self.assertEqual([], adapters.validate_platform_contracts(ROOT))
