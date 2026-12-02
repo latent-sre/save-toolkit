@@ -483,6 +483,74 @@ class PlatformAdapterTests(unittest.TestCase):
             with self.subTest(reference=relative):
                 self.assertEqual(example, outputs[adapters.COPILOT_SKILLS / relative])
 
+    def test_skill_assets_and_license_files_survive_writing_and_validation(self) -> None:
+        root, _ = self._adapter_tree()
+        source = root / "skills/exhibit-labels"
+        destination = root / adapters.COPILOT_SKILLS / source.name
+        source.mkdir()
+        (source / "SKILL.md").write_bytes(
+            b"---\nname: exhibit-labels\ndescription: Prepare labels for a museum exhibit.\n"
+            b"license: references/exhibit-rights.md\n---\n\nRun /save-toolkit:catalog.\n"
+        )
+        payloads = {
+            "assets/catalog.json": b'{"save-toolkit:label":"Archive","label":"Public"}\r\n',
+            "assets/loan-label.txt": "Exhibit label\r\n".encode("utf-16"),
+            "assets/templates/SKILL.md": b"# Name of the exhibit\r\n",
+            "assets/example.py": b'# sample: save-toolkit:catalog\r\n',
+            "LICENSE.txt": b"Terms for save-toolkit:catalog.\r\n",
+            "references/exhibit-rights.md": b"Terms for save-toolkit:catalog.\r\n",
+            "references/labels.yaml": b'catalog: "save-toolkit:catalog"\n',
+        }
+        for name, data in payloads.items():
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        guides = ("references/catalog.md", "references/license-review.md", "references/notice-procedure.md")
+        for guide in guides:
+            (source / guide).write_bytes(b"Run /save-toolkit:catalog.\r\n")
+
+        status, stdout, stderr = self._run_adapter_cli(root, ["--write"])
+        self.assertEqual(0, status, stdout + stderr)
+        for name, data in payloads.items():
+            with self.subTest(resource=name):
+                self.assertEqual(data, (destination / name).read_bytes())
+        for guide in guides:
+            with self.subTest(guide=guide):
+                self.assertEqual(b"Run /catalog.\n", (destination / guide).read_bytes())
+        self.assertIn(b"Run /catalog.\n", (destination / "SKILL.md").read_bytes())
+        self.assertEqual((0, "Platform adapters: PASS\n", ""), self._run_adapter_cli(root, []))
+
+        (destination / "assets/catalog.json").write_bytes(b"{}\r\n")
+        status, stdout, _ = self._run_adapter_cli(root, [])
+        self.assertEqual(1, status)
+        self.assertIn("assets/catalog.json: generated output drift", stdout)
+
+    @unittest.skipUnless(shutil.which("git"), "Git required to check checkout behavior")
+    def test_git_preserves_static_assets_and_license_files_across_checkout(self) -> None:
+        root = self._temporary_root()
+        shutil.copy2(ROOT / ".gitattributes", root / ".gitattributes")
+        git = ["git", "-c", "core.autocrlf=true", "-c", "core.safecrlf=false", "-C", str(root)]
+        subprocess.run([*git, "init", "-q"], check=True, capture_output=True)
+        expected_bytes = {
+            "assets/nested/labels.json": b"label\r\n",
+            "LICENSE.txt": b"label\r\n",
+            "references/COPYING.md": b"label\r\n",
+            "SKILL.md": b"label\n",
+            "references/license-review.md": b"label\n",
+            "references/notice-procedure.md": b"label\n",
+        }
+        paths = {f"{prefix}/exhibit-labels/{name}": data
+                 for prefix in ("skills", ".github/skills") for name, data in expected_bytes.items()}
+        for name in paths:
+            source = root / name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(b"label\r\n")
+        subprocess.run([*git, "add", "--", *paths], check=True, capture_output=True)
+        subprocess.run([*git, "checkout-index", "--prefix=roundtrip/", "--all"], check=True, capture_output=True)
+        for name, expected in paths.items():
+            with self.subTest(path=name):
+                self.assertEqual(expected, (root / "roundtrip" / name).read_bytes())
+
     def test_claude_manifest_is_required(self) -> None:
         root = self._contract_root()
         self.assertEqual([], adapters.validate_platform_contracts(root))

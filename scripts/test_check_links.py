@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import check_links
 from testkit import must_replace
@@ -230,27 +231,33 @@ class LinkCheckerTests(Fixture):
             failures,
         )
 
-    def test_skill_compatibility_over_500_characters_is_rejected(self):
-        failures = self.check_frontmatter(must_replace(
-            CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"',
-            'argument-hint: "[the probe]"\ncompatibility: "' + "x" * 501 + '"',
-        ))
-        self.assertTrue(
-            any("compatibility exceeds 500 characters" in item for item in failures),
-            failures,
-        )
+    def test_skill_compatibility_limit_counts_the_parsed_yaml_string(self):
+        # Count the folded space or literal newline, and the final newlines kept by the chomp style.
+        for style, yaml_value, overhead in (
+            ("inline", '"{x}"', 0),
+            ("folded", ">-\n  {x}\n  z", 2),
+            ("literal", "|-\n  {x}\n  z", 2),
+            ("clip", "|\n  {x}", 1),
+            ("keep", "|+\n  {x}\n", 2),
+        ):
+            for length in (500, 501):
+                with self.subTest(style=style, length=length):
+                    field = yaml_value.format(x="x" * (length - overhead))
+                    failures = self.check_frontmatter(must_replace(
+                        CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', "compatibility: " + field
+                    ))
+                    if length == 500:
+                        self.assertEqual([], failures)
+                    else:
+                        self.assertTrue(any("compatibility exceeds 500" in item for item in failures), failures)
 
-    def test_skill_compatibility_block_scalar_cannot_bypass_length_gate(self):
-        failures = self.check_frontmatter(must_replace(
-            CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"',
-            'argument-hint: "[the probe]"\ncompatibility: |-\n  x\n'
-            + "  \n" * 501
-            + "  y",
-        ))
-        self.assertTrue(
-            any("compatibility must use a single-line scalar" in item for item in failures),
-            failures,
-        )
+    def test_skill_compatibility_must_be_a_nonblank_string(self):
+        for value in ('""', "|-\n  ", "true", "[Unix]"):
+            with self.subTest(value=value):
+                failures = self.check_frontmatter(must_replace(
+                    CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', "compatibility: " + value
+                ))
+                self.assertTrue(any("compatibility:" in item and "YAML string" in item for item in failures), failures)
 
     def test_skill_descriptions_allow_natural_prose_and_examples(self):
         for description in (
@@ -282,6 +289,98 @@ class LinkCheckerTests(Fixture):
                 ))
                 self.assertTrue(any("license:" in item and "YAML string" in item for item in failures), failures)
 
+    def test_license_references_reach_only_the_selected_bundled_file(self):
+        for number, (declaration, target) in enumerate((
+            ("Proprietary. LICENSE.txt has complete terms", "LICENSE.txt"),
+            ("SEE LICENSE IN COPYING", "COPYING"),
+            ("See the LICENSE file.", "LICENSE"),
+            ("See terms in references/terms.md.", "references/terms.md"),
+            ("See ./references/LICENSE.md.", "references/LICENSE.md"),
+            ("See [LICENSE.txt](references/custom-terms.md).", "references/custom-terms.md"),
+            ("See [terms](<assets/Terms of Use.txt>).", "assets/Terms of Use.txt"),
+            ("See `legal/TERMS.txt`.", "legal/TERMS.txt"),
+            ("legal/TERMS", "legal/TERMS"),
+            ("See LICENCE-MIT.", "LICENCE-MIT"),
+            ("See Notice.Example.", "Notice.Example"),
+        )):
+            with self.subTest(declaration=declaration):
+                self.root = Path(self._tmp.name) / str(number)
+                self.write(f"skills/probe-skill/{target}", "Terms.\n")
+                header = must_replace(CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', "license: " + declaration)
+                self.assertEqual([], self.check_frontmatter(header))
+                self.write("skills/probe-skill/unrelated.txt", "A different document.\n")
+                failures = self.check_frontmatter(header)
+                self.assertEqual(1, len(failures), failures)
+                self.assertTrue(failures[0].endswith("unrelated.txt"), failures)
+
+    def test_license_references_report_missing_or_escaping_files(self):
+        self.write("outside/LICENSE.txt", "External terms.\n")
+        for declaration, problem in (
+            ("Proprietary. LICENSE.txt has complete terms", "missing"),
+            ("See [terms](../../outside/LICENSE.txt).", "escapes"),
+            ("See /outside/LICENSE.txt.", "escapes"),
+            ("See [terms](/).", "escapes"),
+            ("See C:/outside/LICENSE.txt.", "escapes"),
+            ("C:terms.txt", "escapes"),
+            ("legal/TERMS", "missing"),
+        ):
+            with self.subTest(declaration=declaration):
+                failures = self.check_frontmatter(must_replace(
+                    CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', "license: " + declaration
+                ))
+                self.assertTrue(any("license" in item and problem in item for item in failures), failures)
+
+    def test_license_names_and_external_urls_are_text(self):
+        for declaration in ("Apache License 2.0", "MIT OR Apache-2.0", "MIT/Apache-2.0", "MIT/BSD",
+                            "MIT / Apache-2.0", "MIT / BSD-3-Clause", "GNU GENERAL PUBLIC LICENSE",
+                            "Applies to all .txt files, including example.txt and output.md.",
+                            "See https://example.org/licenses/LICENSE.txt."):
+            with self.subTest(declaration=declaration):
+                self.assertEqual([], self.check_frontmatter(must_replace(
+                    CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', "license: " + declaration
+                )))
+
+    def test_declared_and_conventional_license_markdown_is_author_data(self):
+        header = must_replace(CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"',
+                              "license: See [terms](references/terms.md).")
+        self.write("skills/probe-skill/SKILL.md", header + "\nSee [notice](./NOTICE.md).\n")
+        for target in ("references/terms.md", "NOTICE.md"):
+            target_path = self.write("skills/probe-skill/" + target, "")
+            target_path.write_bytes("Terms [schedule](unbundled-exhibit.md).".encode("utf-16"))
+        self.assertEqual([], check_links.check(self.root))
+
+    def test_guide_names_starting_with_license_or_notice_still_have_their_links_checked(self):
+        self.skill("Read [review](references/license-review.md) and [procedure](references/notice-procedure.md).\n")
+        for name in ("license-review", "notice-procedure"):
+            self.write(f"skills/probe-skill/references/{name}.md", "Read [guide](missing.md).\n")
+        failures = check_links.check(self.root)
+        self.assertEqual(2, len(failures), failures)
+        for name in ("license-review", "notice-procedure"):
+            self.assertTrue(any(name + ".md:" in item and "dead link" in item for item in failures), failures)
+
+    def test_static_markdown_encodings_keep_template_checks_and_instruction_errors(self):
+        self.skill("See [card](./assets/label-card.md) and [guide](./references/guide.md).\n")
+        asset = self.write("skills/probe-skill/assets/label-card.md", "")
+        guide = self.write("skills/probe-skill/references/guide.md", "# Guide\n")
+        for encoding in ("utf-16", "utf-32"):
+            with self.subTest(encoding=encoding):
+                asset.write_bytes("# Label card".encode(encoding))
+                self.assertEqual([], check_links.check(self.root))
+                asset.write_bytes("See skills/probe-skill/SKILL.md.".encode(encoding))
+                self.assertTrue(any("points at its own skill" in item for item in check_links.check(self.root)))
+        asset.write_bytes(b"\xff\x80opaque")
+        self.assertEqual([], check_links.check(self.root))
+        guide.write_bytes("Guide".encode("utf-16"))
+        failures = check_links.check(self.root)
+        self.assertTrue(any("guide.md: cannot read UTF-8" in item for item in failures), failures)
+
+    def test_unreadable_static_markdown_reports_the_io_error(self):
+        self.skill("See [card](./assets/label-card.md).\n")
+        self.write("skills/probe-skill/assets/label-card.md", "Label")
+        with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("asset read denied")):
+            failures = check_links.check(self.root)
+        self.assertTrue(any("label-card.md" in item and "asset read denied" in item for item in failures), failures)
+
     def test_skill_metadata_requires_distinct_string_keys_and_string_values(self):
         for value in (
             "null", "release", "[tag]", "{42: value}", "{version: 1}", "{key: {nested: value}}",
@@ -305,14 +404,25 @@ class LinkCheckerTests(Fixture):
                     must_replace(CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', control)
                 ))
 
+    def test_user_and_model_invocation_controls_are_independent(self):
+        for user in ("true", "false"):
+            for model in (None, "true", "false"):
+                with self.subTest(user=user, disable_model_invocation=model):
+                    fields = f"user-invocable: {user}"
+                    if model is not None:
+                        fields += f"\ndisable-model-invocation: {model}"
+                    self.assertEqual([], self.check_frontmatter(
+                        must_replace(CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', fields)
+                    ))
+
     def test_invocation_control_rejects_ambiguous_and_nonboolean_values(self):
-        for value in ("yes", "no", "on", "off", '"true"', '"false"', "null", "1", "[true]"):
-            with self.subTest(value=value):
-                failures = self.check_frontmatter(must_replace(
-                    CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', f"disable-model-invocation: {value}"
-                ))
-                self.assertTrue(any("disable-model-invocation" in item and "boolean" in item
-                                    for item in failures), failures)
+        for field in ("user-invocable", "disable-model-invocation"):
+            for value in ("yes", "no", "on", "off", '"true"', '"false"', "null", "1", "[true]"):
+                with self.subTest(field=field, value=value):
+                    failures = self.check_frontmatter(must_replace(
+                        CLEAN_FRONTMATTER, 'argument-hint: "[the probe]"', f"{field}: {value}"
+                    ))
+                    self.assertTrue(any(field in item and "boolean" in item for item in failures), failures)
 
     def test_code_span_pointer_is_rejected(self):
         self.skill("# Probe\n\nRead `references/notes.md`.\n")

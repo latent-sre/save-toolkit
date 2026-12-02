@@ -95,13 +95,16 @@
     },
     {
       "id": "inspect",
-      "summary": "Artifact-only word-frequency pilot using Inspect AI/SWE",
+      "summary": "Word-frequency artifacts and first tool choices at a synthetic radio desk",
       "kind": "runner",
       "implementation": "present",
       "entrypoints": [
-        "evals/inspect_pilot.py"
+        "evals/inspect_pilot.py",
+        "evals/inspect_radio.py"
       ],
-      "suites": [],
+      "suites": [
+        "fleet-structure"
+      ],
       "guides": [
         "evals/docs/running.md",
         "evals/docs/coverage.md"

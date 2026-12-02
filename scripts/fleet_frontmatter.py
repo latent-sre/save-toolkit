@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Literal, NamedTuple, TypeAlias
+from urllib.parse import unquote
 
 import yaml
 
@@ -58,6 +59,57 @@ class ParsedFrontmatter(NamedTuple):
             isinstance(self.fields.get(key), bool) and isinstance(node, yaml.ScalarNode)
             and node.style is None and node.value in {"true", "false"}
         )
+
+
+_LICENSE_NAMES = {"license", "licence", "copying", "notice"}
+_LICENSE_DOCUMENT_SUFFIXES = {".txt", ".md", ".rst", ".adoc", ".htm", ".html", ".pdf", ".rtf"}
+_LICENSE_TOKEN = re.compile(
+    r"\[[^\]\n]*\]\(\s*(?:<(?P<angle>[^>\n]+)>|(?P<link>[^)\s]+))(?:\s+[^)\n]*)?\)"
+    r"|`(?P<code>[^`\n]+)`|(?P<word>[^\s\[`]+)"
+)
+
+
+def is_license_filename(name: str) -> bool:
+    filename = Path(name)
+    return filename.stem.lower() in _LICENSE_NAMES and (
+        not filename.suffix or filename.suffix.lower() in _LICENSE_DOCUMENT_SUFFIXES
+    )
+
+
+def license_file_references(value: object) -> set[str]:
+    """Local files named by a license declaration, independent of checkout layout."""
+    if not isinstance(value, str):
+        return set()
+    references = set()
+    for match in _LICENSE_TOKEN.finditer(value):
+        link = match["angle"] or match["link"]
+        token = link or match["code"] or match["word"].lstrip("([<{\"'").rstrip(".,;:!?)]}>\"'")
+        path = unquote(token.split("#", 1)[0].split("?", 1)[0]).replace("\\", "/")
+        drive = re.match(r"^[A-Za-z]:", path)
+        if not path or (not drive and re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", path)):
+            continue
+        name = path.rsplit("/", 1)[-1]
+        # Unqualified "License" is also part of license names. "SEE LICENSE IN COPYING"
+        # selects COPYING. A custom filename needs an explicit reference or a path declaration.
+        cue = (
+            re.search(r"\b(?:see(?: the)?|file|(?:licen[cs]e|terms|details) in)\s+$", value[:match.start()], re.I)
+            and not re.match(r"\s+in\b", value[match.end():], re.I)
+        ) or re.match(r"\s+(?:contains|has) (?:the |complete )?terms\b", value[match.end():], re.I)
+        pointed_to = value.strip() == token or match["code"] or cue
+        if path == "/" and not (link or pointed_to):
+            continue
+        suffix = Path(name).suffix.lower()
+        conventional = is_license_filename(name) and (path != name or bool(suffix))
+        variant = re.split(r"[.-]", name.lower(), maxsplit=1)[0] in _LICENSE_NAMES
+        # A bare slash also occurs in free-form identifiers such as MIT/BSD. Arbitrary
+        # extensionless paths are unambiguous with ./, a link, a code span or "see ...".
+        folder, slash, _ = path.partition("/")
+        directory = slash and (cue or match["code"] or folder.lower() in {"legal", "licenses", "licences", "assets", "references"}
+                               or name.lower() in {"terms", "eula"})
+        file_form = directory or suffix in _LICENSE_DOCUMENT_SUFFIXES or variant
+        if link or drive or path.startswith(("./", "../", "/")) or conventional or (pointed_to and file_form):
+            references.add(path)
+    return references
 
 
 class ToolGrant(NamedTuple):

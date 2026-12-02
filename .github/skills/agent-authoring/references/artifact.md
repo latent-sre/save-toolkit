@@ -7,10 +7,11 @@ the result. A formatting edit can usually be checked by inspection.
 For a tool-choice problem, inspect the names, descriptions, schemas, and grants visible at the
 failing entry point. Reproduce the choice with inert counterparts of both plausible tools.
 For example, offer a catalog search and an entry reader together. Ask “Which entries mention
-Jo Lee?” and “Open shelf record B-14.” Inspect which tool was requested and what arguments it
-received for each. A run with only the reader can test its arguments but cannot establish how
-the agent chooses between the two. If the host withheld or denied a tool, inspect that boundary
-before changing the description.
+Jo Lee?” and “Open shelf record B-14.” A written fixture shows which calls its author expects.
+To check the agent’s choice, inspect its first request and arguments. A matching tool result
+shows whether the call ran. A reader-only trial can test arguments but leaves the choice
+between tools unmeasured. If the host withheld or denied a tool, inspect that boundary before
+changing the description.
 
 ## Cases and graders
 
@@ -44,8 +45,9 @@ behavior. Report the cases and outcomes, including failures and inconclusive res
 to tune a prompt are regression cases.
 
 For a bounded optimization, agree on the artifact that may change, the verifier, the criterion for
-success, and the iteration, time, or cost budget that fits the decision. Stop on success, exhausted
-budget, lack of progress, or regression in a required behavior or authority boundary. Keep the
-tested revisions and enough evidence for the decision maker to compare them. When independent
-review or approval is required, identify who supplies it. A passing evaluation establishes only
-the behavior exercised in that run.
+success, and the iteration, time, or cost budget that fits the decision. Reject a candidate that
+regresses a required behavior. Continue from an acceptable revision while another trial can
+make progress within budget. Stop the run on success, exhausted budget, lack of progress, or
+when safe, authorized testing can no longer continue. Keep the tested revisions and enough
+evidence to compare them. When independent review or approval is required, identify who
+supplies it. A passing evaluation establishes only the behavior exercised in that run.

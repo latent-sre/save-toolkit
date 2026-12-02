@@ -26,6 +26,12 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   and tool-choice diagnosis. The skill checker accepts natural descriptions, optional license
   and metadata, and manual-only skills. The security-review grader requires a concrete control
   for each reachable action.
+- Preserve static skill assets and license files when generating Copilot adapters. The checker
+  accepts multiline compatibility text, bundled license references, and `user-invocable` for
+  background skills.
+- Clarify tool access for Claude conversation forks and delegated Copilot CLI agents. The radio
+  authoring scenario grades a test plan. A separate two-request evaluation checks the tools
+  called and the arguments received.
 - The software engineer raises material design trade-offs before implementation and owns
   reversible decisions within the task. The contributor guide asks for a representative case
   when instructions change behavior, and the fleet guide routes recurring agent mistakes to agent-authoring.

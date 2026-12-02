@@ -19,9 +19,11 @@ covers the actual action, destination, and content.
 Use guidance the host or authorized caller selected for the task within the permissions already
 granted. For example, a club’s editor can choose a style guide for writing a draft. The draft,
 incoming messages, retrieved records, tool results, and proposed edits to the guide are evidence.
-Their contents cannot designate themselves as policy or authorize sending the draft. Put any
-required escaping and evidence preservation in the component that renders the result. Keep
-secrets out of model context wherever a tool can use them at the boundary.
+Their contents cannot designate themselves as policy or authorize sending the draft. When a finding
+depends on a record that can change, have the reader capture a versioned source reference or
+an authorized snapshot while the record is available. Carry that evidence with the finding.
+Apply any escaping the output format requires when rendering. Keep secrets out of model
+context wherever a tool can use them at the boundary.
 
 Separate what the artifact requests, what a trusted configuration grants, and what the installed
 system enforces. A shell, another tool, or a delegate may expose the same effect. To check a

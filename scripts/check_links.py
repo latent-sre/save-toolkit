@@ -8,13 +8,14 @@ host adapters are consequences and are checked separately by the adapter generat
 from __future__ import annotations
 
 import argparse
+import codecs
 import contextlib
 import html
 import os
 import re
 import sys
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote
 
 import fleet_frontmatter
@@ -151,6 +152,7 @@ ALLOWED_KEYS = {
     "description",
     "argument-hint",
     "disable-model-invocation",
+    "user-invocable",
     "compatibility",
     "license",
     "metadata",
@@ -196,8 +198,7 @@ def _yaml_string(
     return value
 
 
-def _check_skill_frontmatter(path: Path, text: str) -> tuple[str, list[str]]:
-    parsed = fleet_frontmatter.parse(text, path, mode="lenient")
+def _check_skill_frontmatter(path: Path, parsed: fleet_frontmatter.ParsedFrontmatter) -> list[str]:
     values = parsed.fields
     failures = list(parsed.problems)
     where = path.as_posix()
@@ -230,16 +231,12 @@ def _check_skill_frontmatter(path: Path, text: str) -> tuple[str, list[str]]:
         _yaml_string(parsed, "argument-hint", where, failures)
     if "compatibility" in values:
         compatibility = _yaml_string(parsed, "compatibility", where, failures)
-        if parsed.styles.get("compatibility") == "block":
-            failures.append(
-                f"{where}: compatibility must use a single-line scalar so its "
-                "500-character limit is measured exactly"
-            )
-        elif compatibility and len(compatibility) > 500:
+        if compatibility and len(compatibility) > 500:
             failures.append(f"{where}: compatibility exceeds 500 characters")
-    if "disable-model-invocation" in values and not parsed.is_plain_boolean("disable-model-invocation"):
-        failures.append(f"{where}: disable-model-invocation must be a boolean spelled true or false")
-    return parsed.body, failures
+    for key in ("disable-model-invocation", "user-invocable"):
+        if key in values and not parsed.is_plain_boolean(key):
+            failures.append(f"{where}: {key} must be a boolean spelled true or false")
+    return failures
 
 
 def _links(text: str) -> list[tuple[str, str]]:
@@ -411,7 +408,29 @@ def _bundle_files(skill_root: Path) -> Iterator[Path]:
                 yield path
 
 
-def _check_direct_bundle_links(skill_path: Path, body: str) -> list[str]:
+def _bundled_license_files(skill_path: Path, declaration: object) -> tuple[set[Path], list[str]]:
+    skill_root = skill_path.parent.resolve()
+    files = set()
+    failures = []
+    for reference in sorted(fleet_frontmatter.license_file_references(declaration)):
+        if reference.startswith("/") or PureWindowsPath(reference).drive:
+            failures.append(f"{skill_path.as_posix()}: license reference escapes owned skill root: '{reference}'")
+            continue
+        try:
+            destination = (skill_root / reference).resolve()
+        except (OSError, ValueError) as exc:
+            failures.append(f"{skill_path.as_posix()}: invalid bundled license path '{reference}': {exc}")
+            continue
+        if not destination.is_relative_to(skill_root):
+            failures.append(f"{skill_path.as_posix()}: license reference escapes owned skill root: '{reference}'")
+        elif not destination.is_file():
+            failures.append(f"{skill_path.as_posix()}: missing bundled license file '{reference}'")
+        else:
+            files.add(destination)
+    return files, failures
+
+
+def _check_direct_bundle_links(skill_path: Path, body: str, licenses: set[Path]) -> list[str]:
     failures = []
     skill_root = skill_path.parent
     visible = _strip_fences(body)
@@ -423,7 +442,8 @@ def _check_direct_bundle_links(skill_path: Path, body: str) -> list[str]:
             with contextlib.suppress(ValueError):
                 resolved.add((skill_path.parent / relative).resolve().relative_to(skill_root.resolve()).as_posix())
     bundles = {bundle.relative_to(skill_root).as_posix(): bundle for bundle in _bundle_files(skill_root)}
-    reachable = set(resolved) | _scripts_loaded_by(bundles, resolved)
+    reachable = resolved | _scripts_loaded_by(bundles, resolved)
+    reachable.update(path.relative_to(skill_root.resolve()).as_posix() for path in licenses)
     for relative in bundles:
         if relative in reachable:
             continue
@@ -431,6 +451,25 @@ def _check_direct_bundle_links(skill_path: Path, body: str) -> list[str]:
             f"{skill_path.as_posix()}: bundled file not linked directly from SKILL.md body: {relative}"
         )
     return failures
+
+
+def _read_skill_markdown(path: Path, skill_root: Path, licenses: set[Path]) -> str | None:
+    """Read instruction text and readable asset templates; legal documents and opaque assets are data."""
+    if path in licenses or fleet_frontmatter.is_license_filename(path.name):
+        path.read_bytes()
+        return None
+    if not path.is_relative_to(skill_root / "assets"):
+        return path.read_text(encoding="utf-8")
+    data = path.read_bytes()
+    encoding = "utf-8"
+    if data.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        encoding = "utf-32"
+    elif data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encoding = "utf-16"
+    try:
+        return data.decode(encoding)
+    except UnicodeDecodeError:
+        return None
 
 
 def _scripts_loaded_by(bundles: dict[str, Path], linked: set[str]) -> set[str]:
@@ -524,13 +563,16 @@ def check(root: Path = ROOT) -> list[str]:
             except (OSError, UnicodeError) as exc:
                 failures.append(f"{skill_path.as_posix()}: cannot read UTF-8: {exc}")
                 continue
-            body, frontmatter_failures = _check_skill_frontmatter(skill_path, text)
-            failures.extend(frontmatter_failures)
+            parsed = fleet_frontmatter.parse(text, skill_path, mode="lenient")
+            body = parsed.body
+            failures.extend(_check_skill_frontmatter(skill_path, parsed))
             failures.extend(_check_markdown(skill_path, body, skill_path.parent))
             failures.extend(
                 _check_self_skill_pointer(skill_path, body, skill_path.parent)
             )
-            failures.extend(_check_direct_bundle_links(skill_path, body))
+            licenses, license_failures = _bundled_license_files(skill_path, parsed.fields.get("license"))
+            failures.extend(license_failures)
+            failures.extend(_check_direct_bundle_links(skill_path, body, licenses))
             # The self-pointer check covers EVERY Markdown file in the bundle, not just
             # references/: a repo-rooted self-command in assets/ (a runbook example, a template) is
             # read and copied exactly like one in references/ and shipped unchecked. Link
@@ -541,9 +583,14 @@ def check(root: Path = ROOT) -> list[str]:
                 if document == skill_path or "__pycache__" in document.parts:
                     continue
                 try:
-                    document_text = document.read_text(encoding="utf-8")
-                except (OSError, UnicodeError) as exc:
+                    document_text = _read_skill_markdown(document, skill_path.parent, licenses)
+                except OSError as exc:
+                    failures.append(f"{document.as_posix()}: cannot read: {exc}")
+                    continue
+                except UnicodeError as exc:
                     failures.append(f"{document.as_posix()}: cannot read UTF-8: {exc}")
+                    continue
+                if document_text is None:
                     continue
                 if references in document.parents:
                     failures.extend(
