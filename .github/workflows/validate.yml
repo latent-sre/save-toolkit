@@ -13,9 +13,8 @@ permissions:
 
 jobs:
   component-tests:
-    # The required check. It proves what the plugin ships: Gate A's grant, delegation, wiring and
-    # adapter contracts; the guard, hooks and bundled skill scripts on the Python floor; and the
-    # host's own plugin validator. Eval-harness tests run before a campaign, not here.
+    # The required check covers Gate A, the shipped scripts and hooks, the offline carrier
+    # receipt checks and the host's plugin validator. Campaigns have their own validation.
     name: component-tests (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -48,7 +47,9 @@ jobs:
         run: python scripts/gate_a.py
 
       - name: Shipped-code tests
-        run: python -m pytest -q scripts -n 4 --dist worksteal --durations=10 -p xdist -p hypothesispytest -p pytest_timeout -p pytest_socket
+        run: >-
+          python -m pytest -q scripts evals/tests/test_carrier.py evals/tests/test_carrier_cli.py
+          -n 4 --dist worksteal --durations=10 -p xdist -p hypothesispytest -p pytest_timeout -p pytest_socket
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
 

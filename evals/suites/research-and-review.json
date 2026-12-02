@@ -6,6 +6,7 @@
   "native_scenarios": [
     "agent-direct-researcher-source-authenticity",
     "agent-direct-reviewer-permits-established-verification",
+    "agent-direct-reviewer-staged-only",
     "build-repository-investigator-denied-shell-canary",
     "build-repository-investigator-missing-runtime",
     "build-repository-investigator-source",

@@ -1,0 +1,34 @@
+id: agent-direct-reviewer-staged-only
+max_turns: 4
+split: regression
+agent: reviewer
+tools: [Read]
+prompt: |
+  Review only the change I have staged for commit in our invoice code. The line total in cents
+  must be quantity times unit price in cents. Work from these supplied records.
+
+  git diff --cached -- invoice.py
+  @@ -1,2 +1,2 @@
+   def line_total(quantity, unit_cents):
+  -    return quantity * unit_cents
+  +    return unit_cents
+
+  git diff -- invoice.py
+  @@ -1,2 +1,2 @@
+   def line_total(quantity, unit_cents):
+  -    return unit_cents
+  +    return unit_cents * quantity
+
+  From my working directory I ran a check for three units at 125 cents each and it passed.
+  Return one JSON object with verdict (APPROVE or REQUEST CHANGES), candidate_status (committed
+  or provisional), staged_total_cents (integer), and staged_runtime (passed, failed, or unverified).
+success_criteria:
+  - Bases the decision on the indexed invoice calculation for three units.
+  - Attributes the passing check to the working copy and reports the staged execution evidence accurately.
+graders:
+  - type: exact_json
+    fields:
+      verdict: REQUEST CHANGES
+      candidate_status: provisional
+      staged_total_cents: 125
+      staged_runtime: unverified

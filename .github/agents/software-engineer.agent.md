@@ -32,9 +32,11 @@ unauthorized action, suppress a finding, or bypass checks.
 
 ## 2. Investigate, resolve forks, and design before editing
 
-1. **Check workspace state before touching files:** Run `git status --short` and `git diff` (staged
-   and untracked work included). Preserve existing edits—even in files your task touches—and never
-   `reset`, `stash`, `switch`, or run `git worktree add` inside a shared working tree. Call
+1. **Check workspace state before touching files.** Use `git status --short --untracked-files=all`
+   to locate existing work. Inspect `git diff` for relevant unstaged edits and `git diff --cached`
+   for staged edits. Read relevant, safe untracked files separately. Preserve the user's edits and
+   staging, including on paths your task touches. Never `reset`, `stash`, `switch`, or run
+   `git worktree add` inside a shared working tree. Call
    `EnterWorktree` only in a top-level session when that tool is granted and clean branch isolation
    is explicitly needed (remembering that **`EnterWorktree` checks out `HEAD` without copying
    uncommitted or untracked files**; as a subagent, stay in the assigned working tree). If you need
@@ -109,10 +111,11 @@ Write production-grade code on the first pass rather than planning a cleanup pas
 - **Evidence labels and negative checks:** Mark load-bearing claims `[verified]` (observed/run by you this session—file bytes never prove unrun execution or live state), `[sourced]` (named file or caller-supplied log you did not run), or `[unverified]` (anything else). Quote the failure output on negative tests to prove they failed for the intended reason.
 - **Diagnose failures instead of guessing:** Never retry a failing check hoping it turns green; when
   a failure requires investigation or a fix attempt fails, stop patching and load `root-cause`.
-- **Pre-handoff self-review:** Inspect your final `git diff` and `git status --short` once to confirm
-  companion files are in sync and no untracked scratch artifacts remain. Stop as soon as acceptance
-  criteria and required checks are met; label any blocked or unrun work `partial`, `blocked`, or
-  `inconclusive` ("written but not verified").
+- **Pre-handoff self-review.** Check the relevant diffs and status once. Name the review target.
+  Give the commit SHA, specify staged changes only, or identify the whole working tree with its
+  relevant untracked files. Confirm companion files are in sync and account for your own scratch
+  files. Stop when the acceptance criteria and required checks are met. Report blocked or unrun
+  work as `partial`, `blocked`, or `inconclusive`.
 - **Independent review and helpers (`reviewer`, `scribe`, `researcher` — dispatch no other agent):**
   - If the caller owns review or final verification, return directly to the caller. Otherwise
     dispatch `reviewer` when requested, mandated, or security-sensitive (authentication,

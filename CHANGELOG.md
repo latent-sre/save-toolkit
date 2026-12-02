@@ -7,6 +7,8 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 ## [Unreleased]
 <!-- Entries for the next release -->
 
+- `python evals/grade_carrier.py` grades saved carrier receipts offline. It reports whether the original job remained unique and whether the agent received its authoritative record. Missing evidence stays unmeasured for the affected check.
+
 - Retire all 23 repository ADRs under `docs/decisions/` (preserved in Git history at `daf36a42`),
   remove `scripts/local_tests.py`, `scripts/test_gate_a.py`, and the uncited `docs/reviews/`
   citation gate from `scripts/check_links.py`, and simplify `CONTRIBUTING.md`.
@@ -32,6 +34,8 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 - Clarify tool access for Claude conversation forks and delegated Copilot CLI agents. The radio
   authoring scenario grades a test plan. A separate two-request evaluation checks the tools
   called and the arguments received.
+- Prepare Claude plugin 0.61.0. The engineer distinguishes staged and working edits, the reviewer
+  verifies the requested Git snapshot, and live-state reports identify the particular process or run.
 - The software engineer raises material design trade-offs before implementation and owns
   reversible decisions within the task. The contributor guide asks for a representative case
   when instructions change behavior, and the fleet guide routes recurring agent mistakes to agent-authoring.
