@@ -1,37 +1,25 @@
 # Authoring for VS Code Copilot
 
-Create a native workspace agent in `.github/agents/<name>.agent.md`. Use the YAML header for
-selection and supported capabilities, and the Markdown body for instructions. For example:
+Put workspace agents in `.github/agents/<name>.agent.md`. Use frontmatter for the description
+and tool groups such as `tools: ['read', 'search']`. Put instructions in the body. In VS Code,
+`target` selects the editor schema. The session determines the harness. [Harness compatibility](https://code.visualstudio.com/docs/agents/reference/custom-agent-file-reference#harness-compatibility)
 
-```markdown
----
-name: Glossary lookup
-description: Look up a project term and report its definition with the source file.
-tools: ['read', 'search']
----
-
-Find the definition used by the component in question. If two definitions disagree, cite both
-and explain which one that component uses.
-```
-
-Choose tools from the inventory available to the target client. Request only the capabilities the
-task uses. The editor, the selected harness, and a delegated agent can expose different fields,
-tools, or instructions. When a permission matters, inspect the effective tools on the entry point
-the user will actually invoke. [Custom agent field reference](https://code.visualstudio.com/docs/agents/reference/custom-agent-file-reference)
-
-For a skill, package a `SKILL.md` entry file and its needed resources. Use discovery for conditional
-guidance. Preload a skill when the agent needs its instructions on most assignments. For an installed
-plugin, a neutral workspace lets you check that the host resolved the shipped skill and its references
-without a workspace copy masking a missing file. [Agent skills in VS Code](https://code.visualstudio.com/docs/agent-customization/agent-skills)
+**Native Copilot CLI.** A directly selected agent gets repository instructions by default.
+Delegates need `include-custom-instructions: true` to receive them. Set `strict-tools-list: true`
+to restrict a delegate to its listed groups. Otherwise the CLI can add default tools. [CLI custom agents](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli)
 
 ## Porting a definition
 
-Map each required capability to a supported target tool. Check the effect of omitted or empty tool
-lists and whether invocation restrictions survive conversion. For example, exposing delegation
-does not by itself limit which children the agent can invoke. When the target cannot enforce a
-required restriction, use an equivalent runtime control, remove the affected capability, or report
-that the restricted workflow is unsupported.
+**VS Code SDK conversion.** VS Code drops both fields. Pass needed guidance or a readable reference
+with the task and enforce limits in the runtime. For plugin agents, empty or omitted `tools`
+becomes SDK `null`, granting all session-available tools. On GitHub cloud, `tools: []` disables
+tools and omission enables all available tools. [Conversion limits](https://code.visualstudio.com/docs/agents/reference/custom-agent-file-reference#copilot-specific-configuration) · [Plugin converter](https://github.com/microsoft/vscode/blob/6d3601f8dcfb657dc04ed428feb35f024fa62bfa/src/vs/platform/agentHost/node/copilot/copilotPluginConverters.ts#L253) · [SDK contract](https://github.com/microsoft/copilot-sdk/blob/76b15b1f138bbefc66085ac9694bd4575f6f314d/nodejs/src/types.ts#L2453-L2456) · [Cloud tool configuration](https://docs.github.com/en/copilot/reference/custom-agents-configuration#tools)
 
-For a portable skill, use the fields defined in the [Agent Skills specification](https://agentskills.io/specification).
-Host-specific fields need their own compatibility check. A parser accepting the file establishes
-syntax. An observed permitted action and harmless denial can establish the tested boundary.
+**VS Code harnesses.** Local supports an `agents` allowlist with the `agent` tool. The Copilot
+harness lacks this allowlist and supports preloading enabled skills via `skills: ['editorial-style']`.
+Local does not support preloading via this field. In VS Code, `user-invocable: false` hides a
+background skill from the slash menu while keeping automatic selection available. [Agent fields](https://code.visualstudio.com/docs/agents/reference/custom-agent-file-reference) · [Skill visibility](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference)
+
+Check installed resources in a neutral workspace. Verify required limits with a permitted
+action and a harmless denial. If the target cannot enforce a limit, remove the capability
+or report the restriction as unsupported.

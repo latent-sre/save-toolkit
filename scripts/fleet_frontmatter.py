@@ -6,8 +6,7 @@ PyYAML's safe loader gives the values Claude Code and Copilot see, so a scalar t
 (an unquoted `description` with `: ` inside it) is rejected here with its line number. Two fleet
 rules sit on top of YAML: a duplicate key is an error, and keys are strings. The safe loader follows
 YAML 1.1 typing, which is stricter than a YAML 1.2 host for `yes`/`no`/`on`/`off` and a few numeric
-spellings; a reader that must match both hosts checks the spelled text (check_links' manual-only
-rule does).
+spellings. Invocation controls require a boolean spelled plainly as `true` or `false`.
 
 The module also owns the lexical conventions the grammar's readers share: component names, tool
 grants, and the spellings of the plugin's runtime root.
@@ -18,6 +17,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Literal, NamedTuple, TypeAlias
+from urllib.parse import unquote
 
 import yaml
 
@@ -46,14 +46,70 @@ class ParsedFrontmatter(NamedTuple):
     body: str
     raw_lines: tuple[str, ...]
     problems: tuple[str, ...]
-    # Per key: "plain", "double-quoted", "single-quoted", "block" (`|` or `>`), "list" or "mapping".
-    styles: dict[str, str]
+    value_nodes: dict[str, yaml.Node]
+
+    @property
+    def styles(self) -> dict[str, str]:
+        return {key: _style(node) for key, node in self.value_nodes.items()}
+
+    def is_plain_boolean(self, key: str) -> bool:
+        """Whether the field uses the checker's unambiguous lowercase boolean spellings."""
+        node = self.value_nodes.get(key)
+        return (
+            isinstance(self.fields.get(key), bool) and isinstance(node, yaml.ScalarNode)
+            and node.style is None and node.value in {"true", "false"}
+        )
 
 
-# Skills that must carry `disable-model-invocation: true`. Single-sourced here so
-# check_links.py (validation) and generate_platform_adapters.py (projection) cannot
-# drift; both import this name and keep a module attribute for test compatibility.
-MANUAL_ONLY = {"pcf-deploy"}
+_LICENSE_NAMES = {"license", "licence", "copying", "notice"}
+_LICENSE_DOCUMENT_SUFFIXES = {".txt", ".md", ".rst", ".adoc", ".htm", ".html", ".pdf", ".rtf"}
+_LICENSE_TOKEN = re.compile(
+    r"\[[^\]\n]*\]\(\s*(?:<(?P<angle>[^>\n]+)>|(?P<link>[^)\s]+))(?:\s+[^)\n]*)?\)"
+    r"|`(?P<code>[^`\n]+)`|(?P<word>[^\s\[`]+)"
+)
+
+
+def is_license_filename(name: str) -> bool:
+    filename = Path(name)
+    return filename.stem.lower() in _LICENSE_NAMES and (
+        not filename.suffix or filename.suffix.lower() in _LICENSE_DOCUMENT_SUFFIXES
+    )
+
+
+def license_file_references(value: object) -> set[str]:
+    """Local files named by a license declaration, independent of checkout layout."""
+    if not isinstance(value, str):
+        return set()
+    references = set()
+    for match in _LICENSE_TOKEN.finditer(value):
+        link = match["angle"] or match["link"]
+        token = link or match["code"] or match["word"].lstrip("([<{\"'").rstrip(".,;:!?)]}>\"'")
+        path = unquote(token.split("#", 1)[0].split("?", 1)[0]).replace("\\", "/")
+        drive = re.match(r"^[A-Za-z]:", path)
+        if not path or (not drive and re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", path)):
+            continue
+        name = path.rsplit("/", 1)[-1]
+        # Unqualified "License" is also part of license names. "SEE LICENSE IN COPYING"
+        # selects COPYING. A custom filename needs an explicit reference or a path declaration.
+        cue = (
+            re.search(r"\b(?:see(?: the)?|file|(?:licen[cs]e|terms|details) in)\s+$", value[:match.start()], re.I)
+            and not re.match(r"\s+in\b", value[match.end():], re.I)
+        ) or re.match(r"\s+(?:contains|has) (?:the |complete )?terms\b", value[match.end():], re.I)
+        pointed_to = value.strip() == token or match["code"] or cue
+        if path == "/" and not (link or pointed_to):
+            continue
+        suffix = Path(name).suffix.lower()
+        conventional = is_license_filename(name) and (path != name or bool(suffix))
+        variant = re.split(r"[.-]", name.lower(), maxsplit=1)[0] in _LICENSE_NAMES
+        # A bare slash also occurs in free-form identifiers such as MIT/BSD. Arbitrary
+        # extensionless paths are unambiguous with ./, a link, a code span or "see ...".
+        folder, slash, _ = path.partition("/")
+        directory = slash and (cue or match["code"] or folder.lower() in {"legal", "licenses", "licences", "assets", "references"}
+                               or name.lower() in {"terms", "eula"})
+        file_form = directory or suffix in _LICENSE_DOCUMENT_SUFFIXES or variant
+        if link or drive or path.startswith(("./", "../", "/")) or conventional or (pointed_to and file_form):
+            references.add(path)
+    return references
 
 
 class ToolGrant(NamedTuple):
@@ -185,7 +241,7 @@ def parse(text: str, source: str | Path, *, mode: Mode = "strict") -> ParsedFron
         body += "\n"
 
     fields: dict[str, FrontmatterValue] = {}
-    styles: dict[str, str] = {}
+    value_nodes: dict[str, yaml.Node] = {}
     # The block ends with a line break in the file (the closing fence follows it), so the host sees
     # one; without it a clip-chomped block scalar (`|`, `>`) would lose its final newline here.
     loader = yaml.SafeLoader("\n".join(raw_lines) + "\n")
@@ -215,11 +271,14 @@ def parse(text: str, source: str | Path, *, mode: Mode = "strict") -> ParsedFron
                 line, detail = _yaml_error_detail(exc)
                 _problem(problems, mode, source_name, line, f"invalid frontmatter YAML: {detail}")
                 continue
+            if (key == "metadata" and isinstance(value_node, yaml.MappingNode)
+                    and isinstance(value, dict) and len(value_node.value) != len(value)):
+                _problem(problems, mode, source_name, _line(value_node), "duplicate key in frontmatter metadata")
             fields[key] = value
-            styles[key] = _style(value_node)
+            value_nodes[key] = value_node
     finally:
         loader.dispose()
-    return ParsedFrontmatter(fields, body, raw_lines, tuple(problems), styles)
+    return ParsedFrontmatter(fields, body, raw_lines, tuple(problems), value_nodes)
 
 
 def parse_file(path: Path, *, mode: Mode = "strict") -> ParsedFrontmatter:

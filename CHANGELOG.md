@@ -24,6 +24,16 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Update the agent-authoring guide for different task shapes, delegated instruction delivery,
+  and tool-choice diagnosis. The skill checker accepts natural descriptions, optional license
+  and metadata, and manual-only skills. The security-review grader requires a concrete control
+  for each reachable action.
+- Preserve static skill assets and license files when generating Copilot adapters. The checker
+  accepts multiline compatibility text, bundled license references, and `user-invocable` for
+  background skills.
+- Clarify tool access for Claude conversation forks and delegated Copilot CLI agents. The radio
+  authoring scenario grades a test plan. A separate two-request evaluation checks the tools
+  called and the arguments received.
 - Prepare Claude plugin 0.61.0. The engineer distinguishes staged and working edits, the reviewer
   verifies the requested Git snapshot, and live-state reports identify the particular process or run.
 - The software engineer raises material design trade-offs before implementation and owns

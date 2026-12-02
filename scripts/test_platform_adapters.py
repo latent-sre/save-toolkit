@@ -389,20 +389,35 @@ class PlatformAdapterTests(unittest.TestCase):
                           encoding="utf-8")
         self.assertIn("x" * 29_000, adapters.render_copilot_agent(source))
 
-    def test_manual_skills_get_host_native_invocation_controls(self) -> None:
+    def test_skill_projection_preserves_authored_invocation_and_metadata(self) -> None:
         root = self._canonical_root()
-        for name in sorted(adapters.MANUAL_ONLY):
-            skill_dir = root / "skills" / name
-            skill_dir.mkdir(parents=True, exist_ok=True)
-            (skill_dir / "SKILL.md").write_text(
-                f"---\nname: {name}\ndescription: Manual-only probe skill.\ndisable-model-invocation: true\n---\n\n# {name}\n",
+        for name, field in (("manual-probe", "true"), ("automatic-probe", "false"), ("default-probe", None)):
+            skill = root / "skills" / name / "SKILL.md"
+            skill.parent.mkdir()
+            control = f"disable-model-invocation: {field}\n" if field else ""
+            skill.write_text(
+                f"---\nname: {name}\ndescription: &label Use /save-toolkit:probe for release checks.\n"
+                'license: "See save-toolkit:terms"\nmetadata:\n  package: "save-toolkit:probe"\n'
+                "  source-description: *label\n"
+                f"{control}---\n\nRun /save-toolkit:probe.\n",
                 encoding="utf-8",
             )
         outputs = adapters.expected_outputs(root)
-        for name in sorted(adapters.MANUAL_ONLY):
-            copilot = outputs[adapters.COPILOT_SKILLS / name / "SKILL.md"].decode("utf-8")
-            self.assertIn("disable-model-invocation: true", copilot)
-            self.assertIn("explicit-only through Copilot's frontmatter switch", copilot)
+        for name, invocation in (("manual-probe", True), ("automatic-probe", False), ("default-probe", None)):
+            with self.subTest(name=name):
+                projected = adapters.COPILOT_SKILLS / name / "SKILL.md"
+                skill = fleet_frontmatter.parse(outputs[projected].decode("utf-8"), projected)
+                if invocation is None:
+                    self.assertNotIn("disable-model-invocation", skill.fields)
+                else:
+                    self.assertIs(skill.fields["disable-model-invocation"], invocation)
+                self.assertEqual("Use /probe for release checks.", skill.fields["description"])
+                self.assertEqual("See save-toolkit:terms", skill.fields["license"])
+                self.assertEqual(
+                    {"package": "save-toolkit:probe", "source-description": "Use /save-toolkit:probe for release checks."},
+                    skill.fields["metadata"],
+                )
+                self.assertEqual("Run /probe.\n", skill.body)
 
     def test_claude_manifest_and_hook_contracts(self) -> None:
         self.assertEqual([], adapters.validate_platform_contracts(ROOT))
@@ -467,6 +482,74 @@ class PlatformAdapterTests(unittest.TestCase):
         for relative in references:
             with self.subTest(reference=relative):
                 self.assertEqual(example, outputs[adapters.COPILOT_SKILLS / relative])
+
+    def test_skill_assets_and_license_files_survive_writing_and_validation(self) -> None:
+        root, _ = self._adapter_tree()
+        source = root / "skills/exhibit-labels"
+        destination = root / adapters.COPILOT_SKILLS / source.name
+        source.mkdir()
+        (source / "SKILL.md").write_bytes(
+            b"---\nname: exhibit-labels\ndescription: Prepare labels for a museum exhibit.\n"
+            b"license: references/exhibit-rights.md\n---\n\nRun /save-toolkit:catalog.\n"
+        )
+        payloads = {
+            "assets/catalog.json": b'{"save-toolkit:label":"Archive","label":"Public"}\r\n',
+            "assets/loan-label.txt": "Exhibit label\r\n".encode("utf-16"),
+            "assets/templates/SKILL.md": b"# Name of the exhibit\r\n",
+            "assets/example.py": b'# sample: save-toolkit:catalog\r\n',
+            "LICENSE.txt": b"Terms for save-toolkit:catalog.\r\n",
+            "references/exhibit-rights.md": b"Terms for save-toolkit:catalog.\r\n",
+            "references/labels.yaml": b'catalog: "save-toolkit:catalog"\n',
+        }
+        for name, data in payloads.items():
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        guides = ("references/catalog.md", "references/license-review.md", "references/notice-procedure.md")
+        for guide in guides:
+            (source / guide).write_bytes(b"Run /save-toolkit:catalog.\r\n")
+
+        status, stdout, stderr = self._run_adapter_cli(root, ["--write"])
+        self.assertEqual(0, status, stdout + stderr)
+        for name, data in payloads.items():
+            with self.subTest(resource=name):
+                self.assertEqual(data, (destination / name).read_bytes())
+        for guide in guides:
+            with self.subTest(guide=guide):
+                self.assertEqual(b"Run /catalog.\n", (destination / guide).read_bytes())
+        self.assertIn(b"Run /catalog.\n", (destination / "SKILL.md").read_bytes())
+        self.assertEqual((0, "Platform adapters: PASS\n", ""), self._run_adapter_cli(root, []))
+
+        (destination / "assets/catalog.json").write_bytes(b"{}\r\n")
+        status, stdout, _ = self._run_adapter_cli(root, [])
+        self.assertEqual(1, status)
+        self.assertIn("assets/catalog.json: generated output drift", stdout)
+
+    @unittest.skipUnless(shutil.which("git"), "Git required to check checkout behavior")
+    def test_git_preserves_static_assets_and_license_files_across_checkout(self) -> None:
+        root = self._temporary_root()
+        shutil.copy2(ROOT / ".gitattributes", root / ".gitattributes")
+        git = ["git", "-c", "core.autocrlf=true", "-c", "core.safecrlf=false", "-C", str(root)]
+        subprocess.run([*git, "init", "-q"], check=True, capture_output=True)
+        expected_bytes = {
+            "assets/nested/labels.json": b"label\r\n",
+            "LICENSE.txt": b"label\r\n",
+            "references/COPYING.md": b"label\r\n",
+            "SKILL.md": b"label\n",
+            "references/license-review.md": b"label\n",
+            "references/notice-procedure.md": b"label\n",
+        }
+        paths = {f"{prefix}/exhibit-labels/{name}": data
+                 for prefix in ("skills", ".github/skills") for name, data in expected_bytes.items()}
+        for name in paths:
+            source = root / name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(b"label\r\n")
+        subprocess.run([*git, "add", "--", *paths], check=True, capture_output=True)
+        subprocess.run([*git, "checkout-index", "--prefix=roundtrip/", "--all"], check=True, capture_output=True)
+        for name, expected in paths.items():
+            with self.subTest(path=name):
+                self.assertEqual(expected, (root / "roundtrip" / name).read_bytes())
 
     def test_claude_manifest_is_required(self) -> None:
         root = self._contract_root()

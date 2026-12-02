@@ -143,8 +143,8 @@ Save Toolkit plugin or pin its software-engineer agent: this is an **artifact-on
 pilot**, not native fleet acceptance. The existing runner remains authoritative for plugin
 identity, routing, hooks, delegation, calibrated judging, and conversation continuity.
 
-Install the locked `test` group with `uv sync --locked`; it includes Inspect AI, Inspect SWE, and
-the Anthropic SDK required by the Claude bridge.
+Install the locked optional eval dependencies with `uv sync --locked --group evals` for Inspect AI,
+Inspect SWE and the Anthropic SDK required by the Claude bridge.
 Docker must be available for sandboxed runs. The sandbox uses a reviewed image digest, resource
 limits, all capabilities dropped, and a read-only system filesystem. Only workspace, home, and temporary
 directories are writable. Grading uses system executables, a fixed PATH, and disables Python's
@@ -166,6 +166,31 @@ Models without pricing metadata require explicit pricing before a cost-limited r
 `-T claude_version=<version>` selects a repeatable CLI version for comparisons.
 
 The historical Inspect bridge smoke cases and modernization record are archived in Git history.
+
+## Radio desk tool choices in Inspect
+
+The [native agent-authoring case](../scenarios/skill-direct-agent-authoring-tool-choice.yaml) grades the
+completed skill invocation and the author's proposed fixture manifest. The [radio desk task](../inspect_radio.py)
+runs each producer request in its own sample and offers both inert tools. Inspect grades the first requested
+tool and its exact arguments against a successful dispatch with the same call ID. A text-only answer,
+wrong tool or incorrect arguments score zero. If the inventory restricts the choice, or a correct request
+lacks a matching successful dispatch, the sample is unscored.
+
+Run the offline controls with the locked `evals` group installed. They use Inspect's local mock model
+and exercise the same dispatcher and scorer as a provider run.
+
+```bash
+python -m pytest -q -n 0 evals/test_inspect_radio.py
+```
+
+For an authorized model trial, select the provider and model explicitly.
+
+```bash
+inspect eval evals/inspect_radio.py@radio_desk --model <provider/model> --log-dir .eval-runs/radio-desk
+```
+
+A complete passing trial has a score of one on **both** samples. It measures that model's choices in
+Inspect with the synthetic catalog. The native case separately exercises the fleet's authoring skill.
 
 ## Inspect orchestration of native scenarios
 

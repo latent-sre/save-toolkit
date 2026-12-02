@@ -14,8 +14,10 @@ import shutil
 import stat
 import tempfile
 from collections.abc import Iterator, Mapping
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
+
+import yaml
 
 import fleet_frontmatter
 
@@ -37,22 +39,15 @@ RETIRED_GENERATED_ROOTS = (
     Path(".codex/agents"),
     Path("plugins/save-toolkit"),
 )
-# Prose/data assets projected through adapt_text (token rewriting) AND normalized to LF by read_text.
-ADAPT_TEXT_SUFFIXES = {".md", ".txt", ".yaml", ".yml", ".json"}
 # These teach literal platform syntax, including Claude examples inside the Copilot reference.
 # Preserve their original dialect; they are reference data, not runtime invocation instructions.
 PLATFORM_SYNTAX_REFERENCES = {
     Path("agent-authoring/references/claude-code-frontmatter.md"),
     Path("agent-authoring/references/copilot-frontmatter.md"),
 }
-# Code assets projected verbatim EXCEPT for line endings: a CRLF checkout (Windows with a
-# late-applied .gitattributes) would otherwise byte-copy CRLF into a generated file and read as
-# phantom drift against a fresh LF generation. Normalized to LF but NOT token-adapted.
+# Executable bundle sources are normalized to LF for the host that will run them.
 NORMALIZED_CODE_SUFFIXES = {".py", ".sh", ".ps1", ".toml"}
-# Every suffix the LF policy governs — derived from the two branches above so adding a normalized
-# suffix cannot silently escape the CR-byte check. A binary asset (a PNG copied verbatim) routinely
-# contains 0x0D and is correctly excluded.
-LF_TEXT_SUFFIXES = ADAPT_TEXT_SUFFIXES | NORMALIZED_CODE_SUFFIXES
+LF_TEXT_SUFFIXES = {".md", ".txt", ".yaml", ".yml", ".json"} | NORMALIZED_CODE_SUFFIXES
 # The .gitattributes eol=lf rules the byte gate depends on but cannot itself verify (drop one and
 # every already-LF machine still passes while a fresh Windows clone diverges). Kept as an explicit
 # glob list matched against the real .gitattributes — it asserts that file's patterns, not ours.
@@ -60,9 +55,6 @@ GITATTRIBUTES_REQUIRED_EOL = (
     ".gitattributes", "*.md", "*.py", "*.sh", "*.ps1", "*.yml", "*.yaml", "*.json",
     "*.toml", "*.patch",
 )
-# Single-sourced from fleet_frontmatter so validation and projection cannot drift.
-# Kept as a module attribute because tests reference adapters.MANUAL_ONLY.
-MANUAL_ONLY = fleet_frontmatter.MANUAL_ONLY
 GUARDED_AGENTS = {"sre-assistant", "principal-engineer"}
 COPILOT_AGENT_PROMPT_MAX_CHARS = 30_000
 # Owner's working budget for this expanded investigator; the provider ceiling remains above.
@@ -228,18 +220,26 @@ def render_copilot_agent(source: Path, *, command_preview: bool = False) -> str:
     )
 
 
-def _portable_skill(source: Path) -> str:
-    parsed = fleet_frontmatter.parse_file(source)
-    fields = parsed.fields
-    explicit = str(fields.get("name")) in MANUAL_ONLY or fields.get("disable-model-invocation") is True
-    note = "> This skill is explicit-only through Copilot's frontmatter switch.\n\n" if explicit else ""
-    return (
-        "---\n"
-        + adapt_text("\n".join(parsed.raw_lines))
-        + "\n---\n\n"
-        + note
-        + adapt_text(parsed.body)
-    )
+def _portable_skill(source: Path, parsed: fleet_frontmatter.ParsedFrontmatter) -> str:
+    header = "\n".join(parsed.raw_lines)
+    # Rewrite host addressing only in prose. License terms and metadata are author data.
+    fields = parsed.fields.copy()
+    prose_spans = set()
+    for key in ("description", "argument-hint", "compatibility"):
+        value = fields.get(key)
+        if isinstance(value, str) and (adapted := adapt_text(value)) != value:
+            fields[key] = adapted
+            node = parsed.value_nodes[key]
+            prose_spans.add((node.start_mark.index, node.end_mark.index))
+    if prose_spans:
+        for start, end in sorted(prose_spans, reverse=True):
+            header = header[:start] + adapt_text(header[start:end]) + header[end:]
+        # An alias can share a scalar between prose and metadata. Preserve the authored layout
+        # when it gives the intended fields, and emit independent YAML values when it cannot.
+        projection = fleet_frontmatter.parse(f"---\n{header}\n---\n", source, mode="lenient")
+        if projection.problems or projection.fields != fields:
+            header = yaml.safe_dump(fields, allow_unicode=True, sort_keys=False).removesuffix("\n")
+    return f"---\n{header}\n---\n\n" + adapt_text(parsed.body)
 
 
 def _is_runtime_byproduct(path: Path) -> bool:
@@ -311,32 +311,44 @@ def expected_outputs(root: Path) -> dict[Path, bytes]:
             raise ValueError(f"{source}: canonical source must not be a link/reparse point")
         outputs[COPILOT_AGENTS / f"{source.stem}.agent.md"] = render_copilot_agent(source).encode("utf-8")
 
-    skill_files = sorted(_walk_files(root / "skills", "canonical source"))
-    if not any(path.name == "SKILL.md" for path in skill_files):
-        raise ValueError(f"{root / 'skills'}: no canonical skills found")
+    skill_root = root / "skills"
+    skill_files = sorted(_walk_files(skill_root, "canonical source"))
+    entries = [source for source in skill_files if source.parent.parent == skill_root and source.name == "SKILL.md"]
+    if not entries:
+        raise ValueError(f"{skill_root}: no canonical skills found")
+
+    license_files: set[Path] = set()
+    for entry in entries:
+        parsed = fleet_frontmatter.parse_file(entry)
+        outputs[COPILOT_SKILLS / entry.relative_to(skill_root)] = _portable_skill(entry, parsed).encode("utf-8")
+        for reference in fleet_frontmatter.license_file_references(parsed.fields.get("license")):
+            candidate = Path(os.path.normpath(reference))
+            if not PureWindowsPath(reference).anchor and ".." not in candidate.parts:
+                license_files.add(entry.parent / candidate)
+
     for source in skill_files:
-        relative = source.relative_to(root / "skills")
-        if source.name == "SKILL.md":
-            outputs[COPILOT_SKILLS / relative] = _portable_skill(source).encode("utf-8")
+        relative = source.relative_to(skill_root)
+        destination = COPILOT_SKILLS / relative
+        if destination in outputs:
             continue
+        # Adapt host instructions in references. A template named SKILL.md inside assets/ and
+        # a license cited from the header are both payloads with author-controlled contents.
+        directory = relative.parts[1] if len(relative.parts) > 2 else ""
         suffix = source.suffix.lower()
-        if suffix in ADAPT_TEXT_SUFFIXES:
+        if source in license_files or fleet_frontmatter.is_license_filename(source.name):
+            outputs[destination] = source.read_bytes()
+        elif directory == "references" and suffix == ".md":
             text = source.read_text(encoding="utf-8")
             projected = text if relative in PLATFORM_SYNTAX_REFERENCES else adapt_text(text)
-            outputs[COPILOT_SKILLS / relative] = projected.encode("utf-8")
-        elif suffix in NORMALIZED_CODE_SUFFIXES:
-            # Verbatim except line endings — read_text() normalizes CRLF/CR to LF via universal
-            # newlines. No adapt_text: a script's tokens and shebang must survive unrewritten. A
-            # non-UTF-8 asset (a UTF-16 .ps1, say) cannot be decoded to normalize, so it falls back
-            # to a verbatim byte-copy — the pre-normalization behavior — rather than crashing.
+            outputs[destination] = projected.encode("utf-8")
+        elif directory == "scripts" and suffix in NORMALIZED_CODE_SUFFIXES:
             try:
-                normalized = source.read_text(encoding="utf-8").encode("utf-8")
+                outputs[destination] = source.read_text(encoding="utf-8").encode("utf-8")
             except UnicodeDecodeError:
-                # Preserve an undecodable asset without guessing its encoding.
-                normalized = source.read_bytes()
-            outputs[COPILOT_SKILLS / relative] = normalized
+                # A UTF-16 PowerShell script, for example, keeps the encoding its host expects.
+                outputs[destination] = source.read_bytes()
         else:
-            outputs[COPILOT_SKILLS / relative] = source.read_bytes()
+            outputs[destination] = source.read_bytes()
     return outputs
 
 
@@ -417,8 +429,7 @@ def _gitattributes_failures(root: Path) -> list[str]:
     """The companion the byte gate needs: it cannot catch a .gitattributes regression itself.
 
     Removing an `eol=lf` rule passes on every machine whose files are already LF; only a fresh
-    Windows clone then diverges. So assert the rules exist, and that nothing committed under a
-    generated root already carries a CR byte (which a text=eol=lf rule is meant to prevent).
+    Windows clone then diverges. Verify those rules and detect stray CR bytes in projected text.
     """
     attributes = root / ".gitattributes"
     if not attributes.is_file():
@@ -432,9 +443,10 @@ def _gitattributes_failures(root: Path) -> list[str]:
         generated = _actual_generated_files(root)  # reuse the one walk + link/reparse guard
     except (OSError, ValueError):
         return failures  # a tree-integrity problem is validate_generated_outputs' to report
+    expected: dict[Path, bytes] | None = None
     for relative in sorted(generated):
         if relative.suffix.lower() not in LF_TEXT_SUFFIXES:
-            continue  # only LF-governed text can carry a CR *regression*; binaries can't
+            continue
         try:
             data = (root / relative).read_bytes()
         except OSError:
@@ -445,6 +457,16 @@ def _gitattributes_failures(root: Path) -> list[str]:
             data.decode("utf-8")
         except UnicodeDecodeError:
             continue  # a non-UTF-8 asset's 0x0D is encoding, not a line ending
+        if relative.is_relative_to(COPILOT_SKILLS):
+            # Some text-suffixed resources must reproduce the author's CR bytes. The regular
+            # drift check still compares every byte. Only consult the projection when a CR occurs.
+            if expected is None:
+                try:
+                    expected = expected_outputs(root)
+                except (OSError, UnicodeError, ValueError):
+                    expected = {}  # validate_generated_outputs reports the source failure
+            if b"\r" in expected.get(relative, b""):
+                continue
         failures.append(f"{relative.as_posix()}: generated file carries a CR byte")
     return failures
 

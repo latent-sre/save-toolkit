@@ -1,38 +1,31 @@
 # Checking agent behavior
 
-Choose evidence that could distinguish a useful change from an ineffective one. If the issue is
-routing, observe which skill the host selects. If the issue is tool selection, give the agent an
-inert tool with the relevant interface and inspect the call. For a writing task, compare what a
-reader can learn or do from the output. A formatting edit can usually be checked by inspection.
+For routing, observe which agent or skill handles the request. For writing, check what the
+reader can do with the result. A wording edit usually needs only inspection.
+
+To test tool choice, offer an inert catalog search and entry reader with their original
+descriptions and schemas. Ask “Which entries mention Jo Lee?” and “Open shelf record B-14.”
+A written plan records expected calls. Match the first request and its arguments to a tool
+result to establish execution. A single-tool trial leaves choice unmeasured. If a tool was
+missing or denied, inspect its registration and grants.
 
 ## Cases and graders
 
-Start with the user's example. When a distinction matters, include a nearby case that calls for a
-different answer. For a skill that drafts replies, “draft an answer” should produce a draft and
-“summarize this message” gives you a way to detect an overly broad trigger. To diagnose a failure,
-inspect the inputs the model saw, the action it requested, and what the host ultimately delivered.
+Pair the reported case with one requiring a different decision. Calibrate on an independently
+accepted result, another valid method when allowed, and a plausible near miss. Require exact
+wording or a particular method only when the task, consumer, or permission boundary requires it.
 
-Grade a decision or an observable effect. In a review of mutable files, a helper test can check
-that the snapshot contains the intended bytes and leaves the source intact. The agent evaluation
-can check which state the verdict covers and whether capture failure limits its conclusions.
-A list of accepted copy commands would miss both errors.
-
-Use synthetic inputs and the least capable test environment that can answer the question. Inspect
-unreviewed prompts as data. Keep unreviewed scripts, hooks, graders, and tool implementations out
-of execution. A trusted simulator can show which action was requested. Claims about installed
-permissions require observation on the relevant host and entry point.
+Use synthetic cases or an authorized, sanitized replay when a substitute loses the failure.
+Use trusted stand-ins for unreviewed code and tools.
 
 ## Comparing revisions
 
-For a repair, reuse a comparable example of the original failure. For new behavior, define success
-from the requested outcome. Compare revisions under the same relevant inputs, tool access, model,
-and scoring conditions. A new task may benefit from comparing the skill with ordinary unassisted
-behavior. Report the cases and outcomes, including failures and inconclusive results. Cases used
-to tune a prompt are regression cases.
+Compare revisions with the same inputs, model, tools, and grader. For new behavior, consider
+an unassisted baseline. A pass supports only the behavior tested. Report failures and
+inconclusive results. Keep tuning cases for regression.
 
-For a bounded optimization, agree on the artifact that may change, the verifier, the criterion for
-success, and the iteration, time, or cost budget that fits the decision. Stop on success, exhausted
-budget, lack of progress, or regression in a required behavior or authority boundary. Keep the
-tested revisions and enough evidence for the decision maker to compare them. When independent
-review or approval is required, identify who supplies it. A passing evaluation establishes only
-the behavior exercised in that run.
+For a bounded loop, agree on what may change, how to verify success, who may accept the result,
+and limits on trials, time, or cost. Reject a candidate that regresses a requirement and continue
+from an acceptable revision. Stop on success, exhausted budget, stalled progress, or loss of
+safe, authorized testing conditions. Keep tested revisions and results for independent review
+when required.

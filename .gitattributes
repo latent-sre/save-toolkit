@@ -24,6 +24,23 @@ Dockerfile text eol=lf
 # reviewer scenarios are compared with it byte for byte.
 /evals/fixtures/fake-gh/gh text eol=lf
 
+# Preserve static skill payloads and license files when Git writes a blob or a checkout.
+# For a differently named, byte-sensitive license outside assets/, apply -text to its source and projection here.
+/skills/*/assets/** -text !eol
+/skills/*/**/[Ll][Ii][Cc][Ee][Nn][CcSs][Ee] -text !eol
+/skills/*/**/[Ll][Ii][Cc][Ee][Nn][CcSs][Ee].* -text !eol
+/skills/*/**/[Cc][Oo][Pp][Yy][Ii][Nn][Gg] -text !eol
+/skills/*/**/[Cc][Oo][Pp][Yy][Ii][Nn][Gg].* -text !eol
+/skills/*/**/[Nn][Oo][Tt][Ii][Cc][Ee] -text !eol
+/skills/*/**/[Nn][Oo][Tt][Ii][Cc][Ee].* -text !eol
+/.github/skills/*/assets/** -text !eol
+/.github/skills/*/**/[Ll][Ii][Cc][Ee][Nn][CcSs][Ee] -text !eol
+/.github/skills/*/**/[Ll][Ii][Cc][Ee][Nn][CcSs][Ee].* -text !eol
+/.github/skills/*/**/[Cc][Oo][Pp][Yy][Ii][Nn][Gg] -text !eol
+/.github/skills/*/**/[Cc][Oo][Pp][Yy][Ii][Nn][Gg].* -text !eol
+/.github/skills/*/**/[Nn][Oo][Tt][Ii][Cc][Ee] -text !eol
+/.github/skills/*/**/[Nn][Oo][Tt][Ii][Cc][Ee].* -text !eol
+
 # Host projections are generated from agents/ and skills/. These attributes help review tools
 # collapse the copies without changing their runtime behavior.
 /.github/agents/** linguist-generated=true
