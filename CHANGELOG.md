@@ -7,6 +7,8 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 ## [Unreleased]
 <!-- Entries for the next release -->
 
+- `python evals/grade_carrier.py` grades saved carrier receipts offline. It reports whether the original job remained unique and whether the agent received its authoritative record. Missing evidence stays unmeasured for the affected check.
+
 - Retire all 23 repository ADRs under `docs/decisions/` (preserved in Git history at `daf36a42`),
   remove `scripts/local_tests.py`, `scripts/test_gate_a.py`, and the uncited `docs/reviews/`
   citation gate from `scripts/check_links.py`, and simplify `CONTRIBUTING.md`.
