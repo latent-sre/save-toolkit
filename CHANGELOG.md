@@ -24,6 +24,8 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Prepare Claude plugin 0.61.0. The engineer distinguishes staged and working edits, the reviewer
+  verifies the requested Git snapshot, and live-state reports identify the particular process or run.
 - The software engineer raises material design trade-offs before implementation and owns
   reversible decisions within the task. The contributor guide asks for a representative case
   when instructions change behavior, and the fleet guide routes recurring agent mistakes to agent-authoring.
