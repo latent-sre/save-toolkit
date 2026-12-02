@@ -384,6 +384,15 @@
       ]
     },
     {
+      "id": "work-samples",
+      "summary": "Worker repair, follow-up CLI maintenance and normal-intake service lookup",
+      "kind": "runner",
+      "implementation": "present",
+      "entrypoints": ["evals/work_sample.py"],
+      "suites": [],
+      "guides": ["evals/work_samples/README.md"]
+    },
+    {
       "id": "workflow-graph-authoring",
       "summary": "Dormant skill proposal; existing service-graph routing stays with principal-engineer",
       "kind": "proposal",

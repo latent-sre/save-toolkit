@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "runs": [
+    {"key": "west/0031", "outcome": "ok"},
+    {"key": "west/0032", "outcome": "error"},
+    {"key": "west/0033", "outcome": "cancelled"}
+  ]
+}

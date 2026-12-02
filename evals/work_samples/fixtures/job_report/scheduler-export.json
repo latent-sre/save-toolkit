@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "jobs": [
+    {"id": "nightly-7", "status": "finished"},
+    {"id": "image-48", "status": "failed"},
+    {"id": "project-23", "status": "queued"}
+  ]
+}
