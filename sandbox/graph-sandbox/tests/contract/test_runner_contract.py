@@ -404,6 +404,7 @@ class BoundaryEventContractTests(unittest.TestCase):
                 },
             )
             self.assertIsNone(first["effect_id"])
+            self.assertEqual(json.loads(json.dumps(store.project())), [first, second])
 
     def test_event_specific_data_rejects_unknown_keys(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -431,21 +432,6 @@ class BoundaryEventContractTests(unittest.TestCase):
                 )
 
             self.assertEqual(store.project(), [])
-
-    def test_projected_events_are_json_serializable(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            store = BoundaryEventStore(Path(temp_dir) / "events.sqlite3")
-            state = {
-                "run_id": "mission-healthy-001",
-                "case_id": "mission-healthy-001",
-                "case_digest": CASE_DIGEST,
-                "thread_id": "checkout-payments-timeout-drill-v1:mission-healthy-001",
-                "source_revision": REVISION,
-                "replay_number": 0,
-            }
-            store.emit("run.accepted", state, {"result": "accepted"})
-
-            json.dumps(store.project(), sort_keys=True)
 
 
 class CheckoutGatewayContractTests(unittest.TestCase):

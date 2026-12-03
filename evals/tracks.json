@@ -103,7 +103,8 @@
         "evals/inspect_radio.py"
       ],
       "suites": [
-        "fleet-structure"
+        "fleet-structure",
+        "inspect-radio"
       ],
       "guides": [
         "evals/docs/running.md",

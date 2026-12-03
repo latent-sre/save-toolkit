@@ -124,7 +124,7 @@ def markdown_section(text: str, heading: str) -> str:
 
 def frontmatter_block(text: str) -> str:
     """The raw text between a document's opening `---` fence and its closing `---` line."""
-    found = re.match(r"---\n(.*?)^---$", text, re.DOTALL | re.MULTILINE)
+    found = re.match(r"---[ \t]*\n(.*?)^---[ \t]*$", text, re.DOTALL | re.MULTILINE)
     if found is None:
         raise AssertionError("document does not open with a closed `---` frontmatter block")
     return found.group(1)

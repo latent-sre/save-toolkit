@@ -55,9 +55,9 @@ class ServicesIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["completion_class"], "COMPLETE")
         self.assertEqual(result["payment_receipt"]["effect_class"], "payment")
         self.assertEqual(result["inventory_receipt"]["effect_class"], "inventory")
-        self.assertEqual(
-            receipt.json()["authoritative_result_id"], result["authoritative_result_id"]
-        )
+        self.assertEqual(receipt.status_code, 200)
+        # A repeated POST can be a replay; the lookup still returns the original commit.
+        self.assertEqual(receipt.json(), {**result, "replayed": False})
 
 
 if __name__ == "__main__":

@@ -105,6 +105,11 @@ _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 def load_scenario(path: Path) -> dict[str, Any]:
     spec = yaml.load(path.read_text(encoding="utf-8"), Loader=_LOADER)
+    if isinstance(spec, dict):
+        try:
+            spec = constants.resolve_fixture_sources(spec)
+        except ValueError as exc:
+            raise ValueError(f"{path}: {exc}") from exc
     problems = validate_scenario(spec, where=str(path))
     if problems:
         raise ValueError("\n".join(problems))
@@ -264,7 +269,10 @@ def _declaration_problems(spec: Spec, where: str) -> list[str]:
 
 
 def _fixture_problems(spec: Spec, where: str) -> list[str]:
-    fixture = spec.get("fixture")
+    try:
+        fixture = constants.resolve_fixture_sources(spec).get("fixture")
+    except ValueError as exc:
+        return [f"{where}: {exc}"]
     if fixture is None:
         return []
     if not isinstance(fixture, dict) or not isinstance(fixture.get("files"), dict) or not fixture.get("files"):
@@ -275,7 +283,10 @@ def _fixture_problems(spec: Spec, where: str) -> list[str]:
             f"{where}: fixture file {name!r} ",
             (
                 (not isinstance(content, str), "content must be a string"),
-                (not constants.stays_inside(name), "must be a relative path inside the repo"),
+                (
+                    not isinstance(name, str) or not name or not constants.stays_inside(name),
+                    "must be a relative path inside the repo",
+                ),
             ),
         )
     branches = fixture.get("branches") or {}

@@ -138,10 +138,11 @@ discovery there is unmeasured by design and reports INCONCLUSIVE rather than a v
 
 [`inspect_pilot.py`](../inspect_pilot.py) runs the existing word-frequency fixture through Inspect
 SWE's sandboxed Claude Code agent, with Inspect AI owning scheduling, logs, limits, and scoring.
-It reuses seven artifact checks and records the other nine as omitted. It does not load the
+It runs the fixture's file, glob, and command checks and records the remaining checks as omitted. It does not load the
 Save Toolkit plugin or pin its software-engineer agent: this is an **artifact-only integration
 pilot**, not native fleet acceptance. The existing runner remains authoritative for plugin
 identity, routing, hooks, delegation, calibrated judging, and conversation continuity.
+The task records separate digests for the scenario YAML, the resolved fixture files and the artifact checks.
 
 Install the locked optional eval dependencies with `uv sync --locked --group evals` for Inspect AI,
 Inspect SWE and the Anthropic SDK required by the Claude bridge.

@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 import fleet_frontmatter as frontmatter
+from testkit import frontmatter_block
 
 PROBE = Path("probe.md")
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,6 +88,12 @@ class FrontmatterParserTests(unittest.TestCase):
                 )
                 self.assertEqual(expected, parsed.fields["description"])
                 self.assertEqual("block", parsed.styles["description"])
+
+    def test_indented_fence_in_a_description_keeps_the_following_fields(self) -> None:
+        text = "---\ndescription: |-\n  Before\n  ---\n  After\nname: probe\n--- \t\n# Body\n"
+        parsed = frontmatter.parse(text, PROBE)
+        self.assertEqual({"description": "Before\n---\nAfter", "name": "probe"}, parsed.fields)
+        self.assertEqual("# Body\n", parsed.body)
 
     def test_single_quoted_style_is_recorded(self) -> None:
         parsed = frontmatter.parse("---\nname: 'it''s'\n---\n", PROBE, mode="strict")
@@ -201,13 +208,16 @@ class FrontmatterParserTests(unittest.TestCase):
     def test_every_fleet_file_parses_to_what_a_yaml_host_reads(self) -> None:
         """The shared parser and a plain safe load agree on every canonical and projected file."""
         for root in FLEET_ROOTS:
-            paths = [path for path in sorted((ROOT / root).rglob("*.md"))
-                     if path.read_text(encoding="utf-8").startswith("---\n")]
-            self.assertTrue(paths, f"no frontmatter found in {root}")
-            for path in paths:
+            checked = 0
+            for path in sorted((ROOT / root).rglob("*.md")):
+                text = path.read_text(encoding="utf-8")
+                if text.partition("\n")[0].rstrip(" \t") != "---":
+                    continue
                 with self.subTest(path=path.relative_to(ROOT).as_posix()):
-                    parsed = frontmatter.parse_file(path, mode="strict")
-                    self.assertEqual(yaml.safe_load("\n".join(parsed.raw_lines) + "\n") or {}, parsed.fields)
+                    expected = yaml.safe_load(frontmatter_block(text)) or {}
+                    self.assertEqual(expected, frontmatter.parse(text, path).fields)
+                checked += 1
+            self.assertGreater(checked, 0, f"no frontmatter found in {root}")
 
     def test_frontmatter_key_grammar_is_not_redeclared_by_callers(self) -> None:
         for relative in (

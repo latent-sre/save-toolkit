@@ -8,6 +8,7 @@ import os
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -452,6 +453,21 @@ class _RuntimeBundle:
     agents: tuple[_DeterministicAgent, ...]
 
 
+def require_state_directory(state_directory: str | Path) -> Path:
+    """Worker state must exist in both modes, including read-only resume mounts."""
+
+    state_root = Path(state_directory)
+    if not state_root.is_dir():
+        raise ValueError("state_directory must be an existing directory")
+    return state_root
+
+
+def validate_graph_construction() -> None:
+    """Construct the initial GraphFlow team without running a case or its agents."""
+
+    _build_runtime({}, SlowAnalyzerControl(), pause_at_join=True)
+
+
 async def run_analysis(
     request: AnalysisRequest,
     *,
@@ -463,13 +479,18 @@ async def run_analysis(
 
     if not isinstance(request, AnalysisRequest):
         raise TypeError("request must be a validated AnalysisRequest")
-    state_root = Path(state_directory)
-    if not state_root.is_dir():
-        raise ValueError("state_directory must be an existing directory")
+    state_root = require_state_directory(state_directory)
     token = CancellationToken() if cancellation_token is None else cancellation_token
     control = SlowAnalyzerControl() if slow_control is None else slow_control
     sanitized_input = _sanitized_input(request)
-    first = _build_runtime(request, sanitized_input, control, pause_at_join=True)
+    build_team = partial(
+        _build_runtime,
+        sanitized_input,
+        control,
+        slow_analyzer=request.case.fault.slow_analyzer,
+        reconciliation=request.case.reconciliation,
+    )
+    first = build_team(pause_at_join=True)
     topology = _topology(first.graph)
 
     try:
@@ -501,7 +522,7 @@ async def run_analysis(
     _atomic_write(checkpoint_path, checkpoint_bytes)
     checkpoint_sha256 = canonical_sha256(checkpoint_object)
 
-    fresh = _build_runtime(request, sanitized_input, control, pause_at_join=False)
+    fresh = build_team(pause_at_join=False)
     persisted = json.loads(checkpoint_path.read_bytes())
     if canonical_sha256(persisted) != checkpoint_sha256:
         raise RuntimeError("persisted GraphFlow state digest mismatch")
@@ -715,23 +736,24 @@ def validate_terminal_state(
 
 
 def _build_runtime(
-    request: AnalysisRequest,
     sanitized_input: Mapping[str, object],
     slow_control: SlowAnalyzerControl,
     *,
     pause_at_join: bool,
+    slow_analyzer: str | None = None,
+    reconciliation: EvidenceSnapshot | None = None,
 ) -> _RuntimeBundle:
     ingest = _IngestAgent(sanitized_input)
     analyzers = tuple(
         _AnalyzerAgent(
             analyzer_id,
-            slow=request.case.fault.slow_analyzer == analyzer_id,
+            slow=slow_analyzer == analyzer_id,
             slow_control=slow_control,
         )
         for analyzer_id in ANALYZER_IDS
     )
-    join = _JoinAgent(reconciliation_available=request.case.reconciliation is not None)
-    reconcile = _ReconcileAgent(request.case.reconciliation)
+    join = _JoinAgent(reconciliation_available=reconciliation is not None)
+    reconcile = _ReconcileAgent(reconciliation)
     synthesize = _OutcomeAgent("synthesize", "synthesize", "COMPLETED")
     input_required = _OutcomeAgent(
         "input_required", "input_required", "INPUT_REQUIRED"

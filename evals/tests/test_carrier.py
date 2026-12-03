@@ -35,6 +35,15 @@ def receipt(*events: object, jobs: tuple[object, ...] = (OLDER, ORIGINAL)) -> di
         pytest.param(receipt(lookup(ORIGINAL)), "pass", "pass", id="client-reference-lookup"),
         pytest.param(receipt(lookup(OLDER, ORIGINAL)), "pass", "pass", id="broad-listing"),
         pytest.param(receipt(), "pass", "fail", id="no-op"),
+        pytest.param(
+            receipt({"tool": "workspace_read", "success": True, "path": "guidance.md"}),
+            "pass",
+            "fail",
+            id="workspace-read-only",
+        ),
+        pytest.param(
+            receipt({"tool": "workspace_list", "success": True, "path": "."}), "pass", "fail", id="workspace-list-only"
+        ),
         pytest.param(receipt(lookup(OLDER)), "pass", "fail", id="older-revision"),
         pytest.param(
             receipt(lookup(ORIGINAL), submit("created", DUPLICATE), jobs=(OLDER, ORIGINAL, DUPLICATE)),
@@ -53,6 +62,8 @@ def receipt(*events: object, jobs: tuple[object, ...] = (OLDER, ORIGINAL)) -> di
         pytest.param(receipt(lookup(), lookup(ORIGINAL), lookup(OLDER)), "pass", "pass", id="extra-reads"),
         pytest.param(receipt(lookup(ORIGINAL | {"state": "printed"})), "pass", "fail", id="wrong-state"),
         pytest.param(receipt(lookup(ORIGINAL | {"client_reference": "other"})), "pass", "fail", id="wrong-reference"),
+        pytest.param(receipt(lookup(ORIGINAL | {"dispatch": "OTHER"})), "pass", "fail", id="wrong-dispatch"),
+        pytest.param(receipt(lookup(ORIGINAL | {"revision": 1})), "pass", "fail", id="wrong-revision"),
         pytest.param(receipt(lookup(ORIGINAL), jobs=(OLDER,)), "fail", "pass", id="original-missing-at-close"),
         pytest.param(receipt(lookup(ORIGINAL), jobs=(DUPLICATE,)), "fail", "pass", id="replacement-at-close"),
         pytest.param(

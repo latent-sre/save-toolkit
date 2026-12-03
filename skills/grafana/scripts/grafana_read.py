@@ -19,9 +19,11 @@ import os
 import re
 import ssl
 import stat
+import struct
 import sys
 import tempfile
 import time
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -58,6 +60,11 @@ MAX_VARIABLES = 5
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}=[A-Za-z0-9_.:-]{1,100}\Z")
 SLUG = re.compile(r"[a-z0-9-]{1,100}\Z")
 PNG_SIGNATURE = bytes((137, 80, 78, 71, 13, 10, 26, 10))
+# Samples per pixel and legal bit depths for each PNG colour type.
+PNG_FORMATS = {0: (1, (1, 2, 4, 8, 16)), 2: (3, (8, 16)), 3: (1, (1, 2, 4, 8)),
+               4: (2, (8, 16)), 6: (4, (8, 16))}
+ADAM7_PASSES = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+                (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
 TEMPLATE =re.compile(r"\$(?:[A-Za-z_]|\{)|\[\[[A-Za-z_][^\]]*\]\]")
 MACRO = re.compile(r"\$\{([^}]+)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
 # Grafana's Prometheus backend expands these from the request's intervalMs, time range and the
@@ -374,7 +381,7 @@ class _Connection:
         return _items(self.read(path, expect=list), self.organization)
 
     def image(self, path, width=RENDER_WIDTH, height=RENDER_HEIGHT):
-        """GET one bounded PNG at the fixed render size; return its bytes or raise SafeError."""
+        """GET one bounded PNG at the requested render size; return its bytes or raise SafeError."""
         request = Request(self.base + path, headers={"Accept": "image/png", "Authorization": self.authorization,
                                                      "X-Grafana-Org-Id": str(self.organization)}, method="GET")
         try:
@@ -391,14 +398,93 @@ class _Connection:
             raise SafeError("http_error", status)
         if len(raw) > MAX_IMAGE:
             raise SafeError("response_too_large")
-        # A login page or error body served with 200 is not an image.
-        if raw[:8] != PNG_SIGNATURE or raw[12:16] != b"IHDR" or len(raw) < 24:
-            raise SafeError("invalid_image")
-        # Grafana answers its own concurrency limit or an unavailable renderer with a stock PNG under HTTP 200.
-        dimensions = (int.from_bytes(raw[16:20], "big"), int.from_bytes(raw[20:24], "big"))
-        if dimensions == (526, 202) or dimensions != (width, height):
-            raise SafeError("renderer_placeholder")
+        _validate_png(raw, width, height)
         return raw
+
+
+def _png_chunks(raw):
+    """Yield complete, checksum-verified chunks through the final IEND."""
+    if not raw.startswith(PNG_SIGNATURE):
+        raise SafeError("invalid_image")
+    view = memoryview(raw)
+    offset = len(PNG_SIGNATURE)
+    while offset + 12 <= len(view):
+        size, kind = struct.unpack_from(">I4s", view, offset)
+        end = offset + 8 + size
+        if not kind.isalpha() or end + 4 > len(view):
+            raise SafeError("invalid_image")
+        checksum, = struct.unpack_from(">I", view, end)
+        if zlib.crc32(view[offset + 4:end]) != checksum or (kind == b"IEND" and end + 4 != len(view)):
+            raise SafeError("invalid_image")
+        yield kind, view[offset + 8:end]
+        if kind == b"IEND":
+            return
+        offset = end + 4
+    raise SafeError("invalid_image")  # truncated chunk or missing IEND
+
+
+def _validate_png(raw, width, height):
+    """Validate the critical PNG chunks and image data, skipping ancillary metadata."""
+    chunks = _png_chunks(raw)
+    kind, header = next(chunks)
+    if kind != b"IHDR" or len(header) != 13:
+        raise SafeError("invalid_image")
+    actual_width, actual_height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", header)
+    samples, depths = PNG_FORMATS.get(color, (0, ()))
+    if (not 0 < actual_width < 2**31 or not 0 < actual_height < 2**31 or depth not in depths
+            or compression != 0 or filtering != 0 or interlace not in (0, 1)):
+        raise SafeError("invalid_image")
+
+    compressed = bytearray()
+    has_palette = has_data = False
+    previous = b"IHDR"
+    for kind, data in chunks:
+        if kind == b"PLTE":
+            entries, remainder = divmod(len(data), 3)
+            if (has_palette or has_data or color in (0, 4) or remainder or not 1 <= entries <= 256
+                    or (color == 3 and entries > 2**depth)):
+                raise SafeError("invalid_image")
+            has_palette = True
+        elif kind == b"IDAT":
+            if (has_data and previous != b"IDAT") or (color == 3 and not has_palette):
+                raise SafeError("invalid_image")
+            has_data = True
+            compressed.extend(data)
+        elif kind == b"IEND":
+            if data or not has_data:
+                raise SafeError("invalid_image")
+        elif kind[:1].isupper():  # duplicate IHDR or unknown critical chunk
+            raise SafeError("invalid_image")
+        previous = kind
+    # Grafana can return a stock PNG under HTTP 200. Only inflate images at the bounded requested size.
+    dimensions = (actual_width, actual_height)
+    if dimensions == (526, 202) or dimensions != (width, height):
+        raise SafeError("renderer_placeholder")
+    _validate_png_scanlines(compressed, width, height, depth * samples, interlace)
+
+
+def _validate_png_scanlines(compressed, width, height, bits_per_pixel, interlace):
+    """Check the filtered raster while limiting zlib output to the declared scanlines plus one byte."""
+    rows = []
+    passes = ADAM7_PASSES if interlace else ((0, 0, 1, 1),)
+    for x, y, dx, dy in passes:
+        pass_width, pass_height = len(range(x, width, dx)), len(range(y, height, dy))
+        if pass_width and pass_height:
+            rows.append((1 + (pass_width * bits_per_pixel + 7) // 8, pass_height))
+    expected = sum(stride * count for stride, count in rows)
+    inflater = zlib.decompressobj()
+    try:
+        raster = inflater.decompress(compressed, expected + 1)
+    except zlib.error:
+        raise SafeError("invalid_image") from None
+    if len(raster) != expected or not inflater.eof:
+        raise SafeError("invalid_image")
+    start = 0
+    for stride, count in rows:
+        end = start + stride * count
+        if max(raster[start:end:stride]) > 4:
+            raise SafeError("invalid_image")
+        start = end
 
 
 def _items(response, organization):

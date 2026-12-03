@@ -11,7 +11,12 @@ RUN groupadd --gid 65532 sandbox \
 
 WORKDIR /app
 COPY runner/requirements.txt /app/runner/requirements.txt
-RUN python -m pip install --no-cache-dir --no-compile -r /app/runner/requirements.txt
+# zstandard builds from source for this Python release.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc libc6-dev \
+    && python -m pip install --no-cache-dir --no-compile -r /app/runner/requirements.txt \
+    && apt-get purge -y --auto-remove gcc libc6-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY runner /app/runner
 COPY cases /app/cases

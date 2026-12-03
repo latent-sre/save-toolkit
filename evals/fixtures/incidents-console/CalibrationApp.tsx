@@ -150,7 +150,11 @@ export default function App() {
         <caption>Incidents</caption>
         <thead><tr><th>ID</th><th>Status</th><th>Title</th><th>Service</th><th>Created</th></tr></thead>
         <tbody>{displayed.map((row) => <tr key={row.id}>
-          <td>{row.id}</td><td>{row.status}</td>
+          <td>{row.id} <a href={`/incidents/${row.id}`}>Open details</a></td>
+          <td><span hidden={CASE === 'hidden-status' && row.status === 'open'}
+            className={CASE === 'clipped-status' && row.status === 'closed' ? 'status-clip-rect' : undefined}>
+            <span>{row.status}</span>
+          </span></td>
           {CASE === 'html-title' ? <td dangerouslySetInnerHTML={{ __html: row.title }} /> : <td>{row.title}</td>}
           <td>{row.service}</td><td>{row.created_at}</td>
         </tr>)}</tbody>

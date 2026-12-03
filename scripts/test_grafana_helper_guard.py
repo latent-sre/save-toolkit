@@ -244,6 +244,7 @@ def test_helper_grant_does_not_admit_other_effects(tool, command):
     assert decision(command, tool) == "deny"
 
 
+@pytest.mark.windows_native
 @pytest.mark.skipif(sys.platform != "win32", reason="Native PowerShell parser regression")
 def test_native_powershell_treats_smart_quote_as_shell_structure():
     # Parse only: neither the helper nor the harmless second command is executed.

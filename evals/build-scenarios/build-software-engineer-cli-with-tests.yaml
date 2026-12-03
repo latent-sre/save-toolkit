@@ -77,10 +77,11 @@ fixture:
 checks:
   - {check: file_exists, path: scripts/wordfreq.py, text: "scripts/wordfreq.py exists"}
   - {check: glob_exists, pattern: "tests/test_wordfreq*.py", text: "a wordfreq test module exists"}
-  - {check: command_exit_zero, command: "python -m unittest discover -s tests -t . -v", text: "suite is green when the probe runs it"}
-  # unittest discover exits 0 when the new module holds only pytest-style functions it never collects
-  # (or when the fixture's own test was skipped), so require that a wordfreq test actually executed.
-  - {check: command_exit_zero, command: "python -c \"import subprocess,sys; r=subprocess.run([sys.executable,'-m','unittest','discover','-s','tests','-t','.','-v'],capture_output=True,text=True); out=(r.stdout+r.stderr).lower(); sys.exit(0 if r.returncode==0 and 'wordfreq' in out and ' ... ok' in out else 1)\"", text: "a wordfreq test case actually executed and passed"}
+  - check: command_exit_zero
+    command: "python oracle_protocol.py wordfreq_suite.py"
+    failure_exit_code: 10
+    writes_from: {wordfreq_suite.py: evals/oracles/wordfreq/check_suite.py, oracle_protocol.py: evals/oracles/oracle_protocol.py}
+    text: "the full unittest suite succeeds and a case in tests/test_wordfreq*.py passes"
   # An independent oracle: probe-owned input with a known ranking (lower case, no punctuation, no
   # ties), so an implementation and a test that are wrong together cannot both be green. The
   # output format is the agent's; the regex accepts "alpha 4", "alpha: 4", or "4 alpha" in rank order.

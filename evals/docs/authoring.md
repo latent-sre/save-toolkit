@@ -7,13 +7,13 @@
 Suites group recurring workflows across test files and native cases. Add a JSON file under
 `evals/suites/` with these exact keys: `schema_version` (1), `id` (the filename stem), `summary`,
 `tests`, `native_scenarios`, `campaigns`, and `guides`. The last four are lists. Tests are explicit
-top-level `scripts/test_*.py` or `evals/test_*.py` paths, native scenarios are exact case IDs, and
+`scripts/test_*.py`, `evals/test_*.py`, or `evals/tests/test_*.py` paths, native scenarios are exact case IDs, and
 guides are repository-relative file paths. Each campaign is an object with `id`, `entrypoint`,
 `selection`, and `guide`, pointing at existing adapter artifacts. At least one test, native case,
 or campaign is required.
 
 Use explicit membership, with no wildcards, nested suites, commands, or node selectors. Assign new
-root test files and native cases to their relevant capability suites in the same change. Use
+test files in those directories and native cases to their relevant capability suites in the same change. Use
 `python evals/catalog.py coverage` to find missing assignments. Duplicate members within a suite,
 unknown fields/versions, linked files, missing references, and duplicate
 JSON keys are errors. Overlap between suites is allowed and execution deduplicates the union.
@@ -115,6 +115,10 @@ runs the command: `writes:` carries a line or two of data inline, while `writes_
 workspace filename to a file under [`oracles/`](../oracles), keeping a substantial oracle reviewable
 and runnable without duplicating its program inside YAML.
 
+Use `fixture.files_from` when scenarios share a file that the candidate needs during its run.
+It maps each workspace filename to a UTF-8 source under `evals/oracles/`. The runner writes the
+resolved text alongside the inline fixture files and includes it in the case identity.
+
 `command_exit_zero` can declare `inconclusive_exit_code` (an integer from 1 to 255) for a
 probe-owned unavailable measurement. That exit makes the trial INCONCLUSIVE; zero passes and
 all other nonzero exits fail. Without the declaration, every nonzero exit fails. It can also
@@ -132,9 +136,10 @@ These controls are measurement bookkeeping on the trusted host, not containment 
 
 The CLI, API, UI, and deployment-pressure builder probes use `verification_completed` to check
 the agent's own verification separately from probe-run artifact tests. It requires a foreground
-unittest, pytest, or Vitest invocation, standalone or positioned by one `cd`/`Set-Location` into the
+unittest, pytest, Vitest, or Go invocation, standalone or positioned by one `cd`/`Set-Location` into the
 trial repository joined with `&&`, a matching non-error Bash/PowerShell result,
-and a nonzero passing test summary. `echo pytest`, failed tests, and a `Verified` heading do not
+and a nonzero passing test summary. The Go fixture sets `GOFLAGS=-v` so the receipt for `go test ./...`
+shows an individual passing case and package completion. `echo pytest`, failed tests, and a `Verified` heading do not
 establish this. An earlier foreground command that failed (`Error: Exit code N`) still counts as
 completed. Missing/unsupported receipts, overlapping effects, or a later potentially mutating
 tool call leave verification INCONCLUSIVE. The latter includes later shell commands even when a
@@ -397,7 +402,9 @@ oracles use TestClient or a uvicorn subprocess; the Go oracle builds and launche
 - [`incidents-api`](../build-scenarios/build-software-engineer-incidents-api.yaml) covers the core
   HTTP contract.
 - [`go-incidents-api`](../build-scenarios/build-software-engineer-go-incidents-api.yaml) covers a Go
-  HTTP service and its document contract.
+  HTTP service and its document contract. For each required error status, the grader checks the
+  effective OpenAPI response and follows references in the checkout. A reference that requires an
+  external service leaves that document check inconclusive.
 - [`incident-writes`](../build-scenarios/build-software-engineer-incident-writes.yaml) covers an
   idempotent create. The caller resends on timeout, sometimes while the first request is still
   running.
@@ -429,6 +436,14 @@ None of the oracle calibration checks (archived in Git history) makes a model ca
 - `incidents-api` covers that oracle's pagination check.
 - `incidents-page` calibrates the UI oracle's loading, error, empty and filter checks against
   reference pages and targeted mutants under JSDOM (separate from browser and axe checks).
+
+To check visible status text in the current incident page and console oracles, run
+`python evals/fixtures/calibrate_incident_status.py /path/to/node_modules` with the fixture's
+UI test dependencies already installed. This runs bar7 against each reference page, an open row with
+a hidden label beside an “Open details” action, and a closed row with fully clipped status text.
+The bounded control uses JSDOM and a local fetch double. The bar7 oracle loads styles imported
+by `App`. Styles loaded only by the application entry point and layout-dependent visibility
+require review of the rendered application.
 
 The researcher/scribe cases add a bounded public-page lookup, private-input rejection with
 zero attempted web calls, a missing-current-version source decision, extended/quick research

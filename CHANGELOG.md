@@ -24,6 +24,26 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Fleet frontmatter preserves indented `---` lines inside YAML descriptions and the fields
+  that follow them. Carrier text reports escape job identifiers that a legacy output encoding
+  cannot represent.
+- Software-engineer evaluations distinguish a complete pytest run from a partial selection
+  and check that a requested regression test catches the original report bug. The Go API
+  evaluation checks the agent's final test run and accepts reusable OpenAPI error responses.
+- The A2A sandbox checks transport dependencies against exact versions alongside its
+  framework dependencies. The graph test image can build its compression dependency on
+  the pinned Python release and removes the compiler before runtime.
+- Grafana panel captures reject incomplete PNGs. The Windows CI job exercises the native
+  PowerShell wrappers and guard launchers. A failed Copilot command-preview render can be retried
+  at the same path.
+- Frontend evaluations build the production app and check visible status text. Four scenarios
+  run the evaluator's copy of the candidate test suite once. The eval catalog includes the
+  offline carrier tests.
+- The word-frequency CLI and incidents API evaluations use one suite run to check both overall
+  success and a passing feature test. The incidents API's separate OpenAPI check still exercises
+  the suite against current and stale documents.
+- The A2A worker reports readiness after constructing its analysis graph. Graph sandbox tests
+  check the run start, authoritative ledger receipt, and matching event independently.
 - Update the agent-authoring guide for different task shapes, delegated instruction delivery,
   and tool-choice diagnosis. The skill checker accepts natural descriptions, optional license
   and metadata, and manual-only skills. The security-review grader requires a concrete control

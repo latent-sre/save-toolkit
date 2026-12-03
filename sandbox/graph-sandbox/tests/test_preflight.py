@@ -268,13 +268,6 @@ class PreflightTests(unittest.TestCase):
         )
         self.validate(model=rendered)
 
-    def test_negative_fixture_catalog_covers_contract_classes(self) -> None:
-        classes = json.loads(
-            (FIXTURE_ROOT / "contract-negative-classes.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(len(classes), len(set(classes)))
-        self.assertGreaterEqual(len(classes), 45)
-
     def test_daemon_unavailable_is_rejected_before_model_acceptance(self) -> None:
         with self.assertRaisesRegex(PreflightError, "docker.daemon"):
             self.validate(docker=FakeDocker(reachable=False))

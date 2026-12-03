@@ -27,6 +27,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
@@ -1237,6 +1238,7 @@ class CrossPlatformReads(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual("allow", self.guard(command))
 
+    @pytest.mark.windows_native
     @unittest.skipUnless(os.name == "nt", "Native serialization regression requires Windows")
     def test_allowed_process_json_does_not_serialize_environment(self):
         command = "Get-Process -Name powershell | Select-Object -Property Name,Id,CPU | ConvertTo-Json -Depth 10"
@@ -1247,7 +1249,10 @@ class CrossPlatformReads(unittest.TestCase):
         }}
         sentinel = "synthetic-credential-regression-value"
         env["GRAFANA_SA_TOKEN"] = sentinel
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
+        # All three cmdlets ship with Windows PowerShell. Limit discovery to those modules
+        # so the runner's installed modules cannot affect this serialization check.
+        script = r'$env:PSModulePath = "$PSHOME\Modules"; ' + command
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", script],
                                 env=env, text=True, capture_output=True, timeout=20)
         self.assertEqual(0, result.returncode)
         self.assertNotIn(sentinel, result.stdout)
@@ -1302,6 +1307,7 @@ class CrossPlatformReads(unittest.TestCase):
                     self.assertEqual("deny", self.guard(command, tool))
                     self.assertEqual("deny", self.guard(command, "run_in_terminal", copilot=True))
 
+    @pytest.mark.windows_native
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell launcher requires Windows")
     def test_real_powershell_launcher_allows_reads_and_denies_writes(self):
         launcher = ROOT / "scripts/readonly-guard-hook.ps1"
@@ -1321,6 +1327,7 @@ class CrossPlatformReads(unittest.TestCase):
             else:
                 self.assertEqual("", result.stdout)
 
+    @pytest.mark.windows_native
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell launcher requires Windows")
     def test_powershell_launcher_rejects_non_guard_and_empty_deny(self):
         with tempfile.TemporaryDirectory(prefix="SRE guard spaces ") as directory:

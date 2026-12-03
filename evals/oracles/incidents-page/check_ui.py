@@ -60,7 +60,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ui-oracle-report-") as directory:
         report = Path(directory) / "result.json"
         junit = Path(directory) / "result.xml"
-        result = subprocess.run(["node", "node_modules/vitest/vitest.mjs", "run", "probe_ui.test.tsx",
+        config = ["--config", "status_vitest.config.ts"] if case == "bar7" else []
+        result = subprocess.run(["node", "node_modules/vitest/vitest.mjs", "run", "probe_ui.test.tsx", *config,
                                  "-t", case, "--reporter=json", "--reporter=junit",
                                  "--outputFile.json=" + str(report), "--outputFile.junit=" + str(junit)])
         if not report.is_file() or not junit.is_file():

@@ -20,6 +20,12 @@ from pathlib import Path
 from typing import Mapping, NoReturn, Sequence
 
 
+_SANDBOX_ROOT = Path(__file__).resolve().parent
+if str(_SANDBOX_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SANDBOX_ROOT))
+from interop_sandbox.dependency_probe import EXPECTED_DISTRIBUTIONS as _PINNED_PACKAGES
+
+
 EXIT_USAGE = 64
 EXIT_PRECONDITION = 69
 EXIT_RUNTIME = 70
@@ -36,28 +42,9 @@ _RESOURCE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 _DAEMON_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _HOST_PYTHON_VERSION = re.compile(r"^3\.\d+\.\d+$")
 _COMPOSE_VERSION = re.compile(r"^v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$")
-_REQUIREMENTS = Path(__file__).resolve().parent / "requirements.txt"
-_PROBED_PACKAGES = ("a2a-sdk", "agent-framework-a2a", "agent-framework-core", "autogen-agentchat")
 
 
-def _requirement_pins(path: Path = _REQUIREMENTS) -> dict[str, str]:
-    """Return the image's exact pins; requirements.txt is the only version source."""
-    pins: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        requirement = line.split("#", 1)[0].strip()
-        if not requirement:
-            continue
-        name, separator, version = (part.strip() for part in requirement.partition("=="))
-        if not separator or not name or not version:
-            raise ValueError(f"sandbox requirement is not an exact pin: {requirement}")
-        pins[name.lower()] = version
-    return pins
-
-
-_PINNED_PACKAGES = {name: _requirement_pins()[name] for name in _PROBED_PACKAGES}
-
-
-def _base_python(path: Path = Path(__file__).resolve().parent / "Dockerfile") -> str:
+def _base_python(path: Path = _SANDBOX_ROOT / "Dockerfile") -> str:
     """The Python release of the Dockerfile's digest-pinned base, the image's only version source."""
     references = [line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
                   if line.split()[:1] == ["FROM"] and len(line.split()) >= 2]
@@ -1801,10 +1788,6 @@ def _validate_runtime_final(
 
 
 def _validation_modules():
-    sandbox_root = Path(__file__).resolve().parent
-    sandbox_text = str(sandbox_root)
-    if sandbox_text not in sys.path:
-        sys.path.insert(0, sandbox_text)
     from interop_sandbox import contracts, runtime_cli
 
     return contracts, runtime_cli

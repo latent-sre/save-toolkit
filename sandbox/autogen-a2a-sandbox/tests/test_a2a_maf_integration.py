@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import os
 import socket
 import sys
 import tempfile
 import unittest
-from importlib import metadata
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,8 +19,9 @@ sys.path.insert(0, str(SANDBOX_ROOT))
 
 from agent_framework import WorkflowBuilder  # noqa: E402
 from a2a.types import Part  # noqa: E402
-from fastapi import FastAPI  # noqa: E402
-from google.protobuf.descriptor import FieldDescriptor  # noqa: E402
+from autogen_agentchat.teams import DiGraphBuilder  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+import httpx  # noqa: E402
 from uvicorn import Config, Server  # noqa: E402
 
 from interop_sandbox.a2a_worker import create_worker_app  # noqa: E402
@@ -59,46 +61,50 @@ def _requests_by_case() -> dict[str, AnalysisRequest]:
     return requests
 
 
-class A2AMAFIntegrationContractTests(unittest.TestCase):
-    def test_pinned_fastapi_transport_dependencies_import_public_a2a_routes(self) -> None:
-        from interop_sandbox.dependency_probe import pinned_requirements  # noqa: PLC0415
-
-        pins = pinned_requirements(SANDBOX_ROOT / "requirements.txt")
-        for name in ("fastapi", "httpx", "sse-starlette", "uvicorn"):
-            with self.subTest(package=name):
-                self.assertIn(name, pins)
-
-        from a2a.server.routes import (  # noqa: PLC0415
-            add_a2a_routes_to_fastapi,
-            create_agent_card_routes,
-            create_jsonrpc_routes,
-        )
-
-        self.assertTrue(callable(add_a2a_routes_to_fastapi))
-        self.assertTrue(callable(create_agent_card_routes))
-        self.assertTrue(callable(create_jsonrpc_routes))
-
-    def test_a2a_fastapi_openapi_enricher_accepts_protobuf5_routes(self) -> None:
-        from a2a.server.routes import add_a2a_routes_to_fastapi  # noqa: PLC0415
-
-        self.assertTrue(metadata.version("protobuf").startswith("5.29."))
-        self.assertFalse(hasattr(FieldDescriptor, "is_repeated"))
+class WorkerStartupTests(unittest.TestCase):
+    def test_resume_worker_is_ready_with_read_only_state(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            worker = create_worker_app(
+            state_root = Path(temporary) / "state"
+            state_root.mkdir(mode=0o555)
+            self.assertFalse(
+                os.access(state_root, os.W_OK), "requires the non-root sandbox user"
+            )
+            app = create_worker_app(
+                state_directory=state_root,
+                agent_url="http://127.0.0.1:1/a2a/jsonrpc",
+            )
+            with TestClient(app) as client:
+                response = client.get("/readyz")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"status": "ready"})
+            self.assertEqual(list(state_root.iterdir()), [])
+
+    def test_graph_construction_failure_prevents_readiness(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            app = create_worker_app(
                 state_directory=temporary,
                 agent_url="http://127.0.0.1:1/a2a/jsonrpc",
             )
-        jsonrpc_routes = [
-            route
-            for route in worker.routes
-            if getattr(route, "path", None) == "/a2a/jsonrpc"
-        ]
-        self.assertEqual(len(jsonrpc_routes), 1)
+            with patch.object(
+                DiGraphBuilder, "build", side_effect=RuntimeError("graph build failed")
+            ):
+                with self.assertRaisesRegex(RuntimeError, "graph build failed"):
+                    with TestClient(app):
+                        self.fail("worker started with a broken analysis graph")
+            # Probe the same app without starting another lifespan after the failure.
+            with closing(TestClient(app)) as client:
+                self.assertEqual(client.get("/readyz").status_code, 503)
+            self.assertEqual(list(Path(temporary).iterdir()), [])
 
-        add_a2a_routes_to_fastapi(
-            FastAPI(),
-            jsonrpc_routes=jsonrpc_routes,
-        )
+    def test_state_directory_must_be_available_at_startup(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            app = create_worker_app(
+                state_directory=temporary,
+                agent_url="http://127.0.0.1:1/a2a/jsonrpc",
+            )
+        with self.assertRaisesRegex(ValueError, "state_directory"):
+            with TestClient(app):
+                self.fail("worker started after its state directory disappeared")
 
 
 class A2AMAFIntegrationTests(unittest.IsolatedAsyncioTestCase):
@@ -142,6 +148,16 @@ class A2AMAFIntegrationTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
 
     async def test_healthy_request_uses_real_maf_workflow_a2a_and_graphflow(self) -> None:
+        async with httpx.AsyncClient(base_url=self.base_url) as client:
+            ready = await client.get("/readyz")
+        self.assertEqual(ready.status_code, 200)
+        self.assertEqual(ready.json(), {"status": "ready"})
+        self.assertEqual(self.app.state.analysis_executor.analysis_calls, 0)
+        self.assertEqual(list(self.state_directory.iterdir()), [])
+        self.assertEqual(
+            sum(getattr(route, "path", None) == "/a2a/jsonrpc" for route in self.app.routes),
+            1,
+        )
         build_calls: list[str] = []
         real_build = WorkflowBuilder.build
 

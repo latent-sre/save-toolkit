@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "inspect-radio",
+  "summary": "Offline radio desk dispatch and scoring controls with the optional Inspect dependencies",
+  "tests": [
+    "evals/test_inspect_radio.py"
+  ],
+  "native_scenarios": [],
+  "campaigns": [],
+  "guides": [
+    "evals/docs/running.md"
+  ]
+}
