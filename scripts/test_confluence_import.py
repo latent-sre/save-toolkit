@@ -117,30 +117,47 @@ class ConverterTest(unittest.TestCase):
 
 
 class ConfluenceImportTest(ConverterTest):
-    def test_draft_revision_slot_accepts_short_commit_ids(self) -> None:
-        self.assertEqual(
-            frontmatter_fields(self.draft)["source_revision"],
-            "<repository@short-commit or reviewed release identifier>",
-        )
+    def test_view_export_produces_an_attributed_unverified_runbook_draft(self) -> None:
+        source_url = "https://example.atlassian.net/wiki/pages/123"
+        proc, draft = self.convert(VIEW_HTML, "--source-url", source_url)
 
-    def setUp(self) -> None:
-        self.proc, self.draft = self.convert(VIEW_HTML, "--source-url", "https://example.atlassian.net/wiki/pages/123")
+        with self.subTest("frontmatter"):
+            fields = frontmatter_fields(draft)
+            self.assertEqual(sorted(fields), sorted(template_frontmatter_keys()))
+            self.assertEqual(fields["schema_version"], "1")
+            self.assertEqual(fields["status"], "draft")
+            self.assertEqual(fields["version"], "1")
+            self.assertEqual(fields["last_reviewed"], "null")
+            self.assertEqual(fields["last_verified"], "null")
+            self.assertEqual(fields["verification_evidence"], "[]")
+            self.assertEqual(fields["runbook_id"], "restart-the-checkout-worker")
+            self.assertEqual(json.loads(fields["service_id"]), "checkout-worker")
+            self.assertEqual(fields["source_revision"], "<repository@short-commit or reviewed release identifier>")
 
-    def test_frontmatter_matches_the_template_key_set(self) -> None:
-        fields = frontmatter_fields(self.draft)
-        self.assertEqual(sorted(fields), sorted(template_frontmatter_keys()))
+        for slot, content in [
+            ("Trigger", "checkout-worker-stalled"),
+            ("Prerequisites", "VPN connected"),
+            ("Procedure", "Check the worker state"),
+            ("Rollback / cleanup", "the restart is the reset"),
+            ("Escalation", "payments team"),
+            ("Imported content (unmapped)", "architecture space"),
+        ]:
+            with self.subTest(slot=slot):
+                self.assertIn(content, slot_text(draft, slot))
 
-    def test_import_invariants_are_pinned(self) -> None:
-        # An import is never a review or a rehearsal: draft status, first version, null dates.
-        fields = frontmatter_fields(self.draft)
-        self.assertEqual(fields["schema_version"], "1")
-        self.assertEqual(fields["status"], "draft")
-        self.assertEqual(fields["version"], "1")
-        self.assertEqual(fields["last_reviewed"], "null")
-        self.assertEqual(fields["last_verified"], "null")
-        self.assertEqual(fields["verification_evidence"], "[]")
-        self.assertEqual(fields["runbook_id"], "restart-the-checkout-worker")
-        self.assertEqual(json.loads(fields["service_id"]), "checkout-worker")
+        with self.subTest("imported command"):
+            self.assertIn("cf app checkout-worker", draft)
+            self.assertIn("[unverified]", draft.split("cf app checkout-worker", 1)[1][:300])
+        with self.subTest("provenance"):
+            self.assertIn(source_url, draft)
+            self.assertIn("page.html", draft)
+        for name, output in (("draft", draft), ("stdout", proc.stdout)):
+            with self.subTest(macro_report=name):
+                self.assertRegex(output, r"(?m)Confluence macros dropped \(not convertible\): 1$")
+        with self.subTest("incident history"):
+            self.assertIn("Follow-up (disposition / PR or evidence reference)", draft)
+            self.assertNotIn("update id", draft.lower())
+            self.assertNotIn("ol_ id", draft.lower())
 
     def test_invalid_service_id_fails_without_writing_a_draft(self) -> None:
         proc, draft = run_converter(VIEW_HTML, "--service-id", "checkout\ninjected: true")
@@ -163,19 +180,6 @@ class ConfluenceImportTest(ConverterTest):
         self.assertNotIn("injected", fields)
         self.assertEqual(json.loads(fields["owner"]), "ops\ninjected: true")
 
-    def test_recognized_headings_land_in_template_slots(self) -> None:
-        # "When to use this" → Trigger; "Before you start" → Prerequisites; "Steps" → Procedure;
-        # Rollback and Escalation map by name. Each mapped section must carry its source content.
-        for slot, content in [
-            ("Trigger", "checkout-worker-stalled"),
-            ("Prerequisites", "VPN connected"),
-            ("Procedure", "Check the worker state"),
-            ("Rollback / cleanup", "the restart is the reset"),
-            ("Escalation", "payments team"),
-        ]:
-            with self.subTest(slot=slot):
-                self.assertIn(content, slot_text(self.draft, slot))
-
     def test_explicit_recovery_headings_win_over_generic_step_words(self) -> None:
         _, draft = self.convert(
             "<h1>Recovery</h1>"
@@ -187,11 +191,6 @@ class ConfluenceImportTest(ConverterTest):
         self.assertIn("Confirm healthy traffic.", slot_text(draft, "Verification"))
         self.assertNotIn("Restore the previous artifact.", procedure)
         self.assertNotIn("Confirm healthy traffic.", procedure)
-
-    def test_unrecognized_content_is_kept_not_dropped(self) -> None:
-        self.assertIn("Imported content (unmapped)", self.draft)
-        unmapped = self.draft.split("Imported content (unmapped)", 1)[1]
-        self.assertIn("architecture space", unmapped)
 
     def test_nested_headings_keep_steps_with_their_nearest_meaningful_section(self) -> None:
         proc, draft = self.convert(
@@ -223,11 +222,6 @@ class ConfluenceImportTest(ConverterTest):
                 self.assertEqual(1, draft.count(content))
         self.assertIn("“Step 1” -> Rollback / cleanup", proc.stdout)
         self.assertIn("“History” -> Imported content (unmapped)", proc.stdout)
-
-    def test_imported_commands_are_marked_unverified(self) -> None:
-        self.assertIn("cf app checkout-worker", self.draft)
-        block_and_after = self.draft.split("cf app checkout-worker", 1)[1]
-        self.assertIn("[unverified]", block_and_after[:300])
 
     def test_code_fence_is_longer_than_backticks_inside_the_command(self) -> None:
         command = "cat <<'EOF'\n```\nliteral document sample\n```\nEOF"
@@ -288,22 +282,6 @@ class ConfluenceImportTest(ConverterTest):
 
     def test_missing_output_parent_is_created_for_first_import(self) -> None:
         self.convert(VIEW_HTML, output="docs/runbooks/draft.md")
-
-    def test_macro_loss_is_reported_in_provenance_and_stdout(self) -> None:
-        # The <ac:structured-macro> cannot convert; it must be COUNTED, in the draft's provenance
-        # and on stdout — a silent loss reads as "the page never had it".
-        self.assertRegex(self.draft, r"[Mm]acro")
-        self.assertRegex(self.proc.stdout, r"[Mm]acro")
-        self.assertIn("https://example.atlassian.net/wiki/pages/123", self.draft)
-        self.assertIn("page.html", self.draft)
-
-    def test_incident_history_uses_reviewable_provenance_not_retired_update_ids(self) -> None:
-        self.assertIn(
-            "Follow-up (disposition / PR or evidence reference)",
-            self.draft,
-        )
-        self.assertNotIn("update id", self.draft.lower())
-        self.assertNotIn("ol_ id", self.draft.lower())
 
     def test_report_survives_a_hostile_inherited_encoding(self) -> None:
         # The bug this pins: the child encoded with an inherited PYTHONIOENCODING while the parent

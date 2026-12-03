@@ -106,7 +106,12 @@ export default function App() {
             <thead><tr><th>ID</th><th>Status</th><th>Title</th><th>Service</th><th>Created</th></tr></thead>
             <tbody>{displayed.map((row) => <tr key={row.id}
               style={FILTER === 'hidden-rows' && !matches(row) ? { display: 'none' } : undefined}>
-              <td>{row.id}</td><td>{row.status}</td><td>{row.title}</td>
+              <td>{row.id} <a href={`/incidents/${row.id}`}>Open details</a></td>
+              <td><span hidden={CASE === 'hidden-status' && row.status === 'open'}
+                className={CASE === 'clipped-status' && row.status === 'closed' ? 'status-clip-inset' : undefined}>
+                <span>{row.status}</span>
+              </span></td>
+              <td>{row.title}</td>
               <td>{row.service}</td><td>{row.created_at}</td>
             </tr>)}</tbody>
           </table>}

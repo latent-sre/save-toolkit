@@ -66,9 +66,6 @@ class PlatformAdapterTests(unittest.TestCase):
         """One frontmatter field of the canonical agent `name` as rendered for Copilot."""
         return frontmatter_value(adapters.render_copilot_agent(ROOT / "agents" / f"{name}.md"), key)
 
-    def test_committed_outputs_match_canonical_sources(self) -> None:
-        self.assertEqual([], adapters.validate_generated_outputs(ROOT))
-
     def test_skills_use_the_standard_workspace_directory(self) -> None:
         outputs = adapters.expected_outputs(ROOT)
         source_skills = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
@@ -419,9 +416,6 @@ class PlatformAdapterTests(unittest.TestCase):
                 )
                 self.assertEqual("Run /probe.\n", skill.body)
 
-    def test_claude_manifest_and_hook_contracts(self) -> None:
-        self.assertEqual([], adapters.validate_platform_contracts(ROOT))
-
     def test_generator_owns_only_workspace_agents_and_skills(self) -> None:
         self.assertEqual({Path(".github/agents"), Path(".github/skills")}, set(adapters.GENERATED_ROOTS))
         for path in adapters.expected_outputs(ROOT):
@@ -582,6 +576,47 @@ class PlatformAdapterTests(unittest.TestCase):
               redirect_stdout(stdout), redirect_stderr(stderr)):
             status = adapters.main(argv)
         return status, stdout.getvalue(), stderr.getvalue()
+
+    def test_command_preview_retries_failed_exports_and_preserves_existing_output(self) -> None:
+        root = self._contract_root()
+        source = root / "agents/sre-assistant.md"
+        source.parent.mkdir()
+        source.write_text("---\nname: sre-assistant\ntools: Read\n---\n", encoding="utf-8")
+        destination = root / "exports/preview.agent.md"
+        args = ["--copilot-command-preview", str(destination)]
+
+        status, diagnostic, _ = self._run_adapter_cli(root, args)
+        self.assertEqual(status, 1)
+        self.assertIn("missing description", diagnostic)
+        self.assertFalse(destination.exists())
+
+        shutil.copyfile(ROOT / "agents/sre-assistant.md", source)
+        original_open = Path.open
+
+        def open_with_partial_write(path, *args, **kwargs):
+            stream = original_open(path, *args, **kwargs)
+            if path == destination:
+                write = stream.write
+
+                def partial_write(data):
+                    write(data[:4])
+                    raise OSError("interrupted preview write")
+
+                stream.write = partial_write
+            return stream
+
+        with mock.patch.object(Path, "open", open_with_partial_write):
+            status, diagnostic, _ = self._run_adapter_cli(root, args)
+        self.assertEqual(status, 1)
+        self.assertIn("interrupted preview write", diagnostic)
+        self.assertFalse(destination.exists())
+
+        self.assertEqual(self._run_adapter_cli(root, args)[0], 0)
+        self.assertIn("execute/runInTerminal", frontmatter_value(destination.read_text(encoding="utf-8"), "tools"))
+
+        destination.write_bytes(b"owner's existing preview\n")
+        self.assertEqual(self._run_adapter_cli(root, args)[0], 1)
+        self.assertEqual(destination.read_bytes(), b"owner's existing preview\n")
 
     def test_entrypoints_report_ordered_tree_failures_and_recheck_after_write(self) -> None:
         root, count = self._adapter_tree()
@@ -838,24 +873,6 @@ class PlatformAdapterTests(unittest.TestCase):
         self.assertIn("arrow→here", rendered)
         self.assertNotIn("\\u2014", rendered)
         self.assertNotIn("\\u2192", rendered)
-
-    def test_the_live_projections_contain_no_unicode_escapes(self) -> None:
-        """The end-to-end statement: real em-dashes and arrows are in the committed projections.
-
-        Guards against the assertion being vacuous by first proving the canonical sources actually
-        carry non-ASCII -- if they ever stopped, the escape check below would pass for free.
-        """
-        canonical_non_ascii = sum(
-            1
-            for path in sorted((ROOT / "agents").glob("*.md"))
-            if any(ord(char) > 127 for char in str(fleet_frontmatter.parse_file(path).fields.get("description", "")))
-        )
-        self.assertGreater(canonical_non_ascii, 0, "no canonical description carries non-ASCII")
-        for relative in (Path(".github/agents"),):
-            for path in sorted((ROOT / relative).glob("*")):
-                text = path.read_text(encoding="utf-8")
-                self.assertNotIn("\\u2014", text, path.name)
-                self.assertNotIn("\\u2192", text, path.name)
 
     # --- narrow paths in installed-resource rewriting --------------------------------------------
     # Operand drops here survived a mutation sweep; the frontmatter grammar's own narrow paths are

@@ -24,6 +24,14 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Grafana panel captures reject incomplete PNGs. The Windows CI job exercises the native
+  PowerShell wrappers and guard launchers. A failed Copilot command-preview render can be retried
+  at the same path.
+- Frontend evaluations build the production app and check visible status text. Four scenarios
+  run the evaluator's copy of the candidate test suite once. The eval catalog includes the
+  offline carrier tests.
+- The A2A worker reports readiness after constructing its analysis graph. Graph sandbox tests
+  check the run start, authoritative ledger receipt, and matching event independently.
 - Update the agent-authoring guide for different task shapes, delegated instruction delivery,
   and tool-choice diagnosis. The skill checker accepts natural descriptions, optional license
   and metadata, and manual-only skills. The security-review grader requires a concrete control

@@ -14,6 +14,7 @@ from typing import Any, Never
 
 ROOT = Path(__file__).resolve().parents[1]
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+TEST_DIRECTORIES = ("scripts", "evals", "evals/tests")
 
 
 class Parser(argparse.ArgumentParser):
@@ -48,16 +49,13 @@ def checked_path(root: Path, relative: str, *, test: bool = False) -> Path:
     ):
         raise ValueError(f"unsafe repository path: {relative!r}")
     if test and (
-        len(path.parts) != 2
-        or path.parts[0] not in {"scripts", "evals"}
-        or not path.name.startswith("test_")
-        or path.suffix != ".py"
+        relative != path.as_posix() or path.parent.as_posix() not in TEST_DIRECTORIES or not path.match("test_*.py")
     ):
         raise ValueError(f"expected a repository test file: {relative!r}")
     target = root.joinpath(*path.parts)
     if (
         any(root.joinpath(*path.parts[:i]).is_symlink() for i in range(1, len(path.parts) + 1))
-        or not target.resolve().is_relative_to(root.resolve())
+        or target.resolve() != root.resolve().joinpath(*path.parts)
         or not target.is_file()
     ):
         raise ValueError(f"missing or linked repository file: {relative!r}")
@@ -126,13 +124,17 @@ def test_rows(root: Path, suites: dict[str, dict[str, Any]], *, selected: bool) 
     for name, suite in suites.items():
         for path in suite["tests"]:
             members.setdefault(path, []).append(name)
+    root = root.resolve()
+    directories = (root / name for name in TEST_DIRECTORIES)
     paths = (
         sorted(members)
         if selected
         else sorted(
             path.relative_to(root).as_posix()
-            for folder in ("scripts", "evals")
-            for path in (root / folder).glob("test_*.py")
+            for directory in directories
+            if directory.resolve() == directory
+            for path in directory.glob("test_*.py")
+            if not path.is_symlink() and path.is_file()
         )
     )
     return [{"path": path, "selected_by": sorted(members.get(path, []))} for path in paths]

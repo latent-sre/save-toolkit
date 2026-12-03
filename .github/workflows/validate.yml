@@ -65,3 +65,28 @@ jobs:
       # Root CLAUDE.md serves repository authors, not installed plugin context, so its warning stays.
       - name: Validate plugin manifest, frontmatter, and hooks
         run: claude plugin validate .claude-plugin/plugin.json
+
+  windows-native:
+    name: Native PowerShell tests (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.0
+
+      - name: Verify both native PowerShell versions
+        shell: pwsh
+        run: |
+          $legacy = powershell.exe -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
+          $modern = pwsh -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
+          if ($legacy -notlike '5.1.*' -or $modern -notlike '7.*') {
+            throw "Expected Windows PowerShell 5.1 and PowerShell 7, found '$legacy' and '$modern'"
+          }
+
+      - name: Run native Windows cases
+        run: >-
+          uv run --locked --python 3.14 python -m pytest -q -n 0 -m windows_native
+          scripts/test_grafana_read.py scripts/test_grafana_helper_guard.py scripts/test_readonly_guard.py

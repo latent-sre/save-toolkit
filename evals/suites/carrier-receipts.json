@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "carrier-receipts",
+  "summary": "Offline checks of original carrier job uniqueness and receipt of the authoritative job record",
+  "tests": [
+    "evals/tests/test_carrier.py",
+    "evals/tests/test_carrier_cli.py"
+  ],
+  "native_scenarios": [],
+  "campaigns": [],
+  "guides": [
+    "evals/examples/carrier/README.md"
+  ]
+}

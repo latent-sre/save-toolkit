@@ -9,9 +9,8 @@ agent: software-engineer
 # the server), bar8 (a problem+json 500 shows its request_id), bar9 (load more passes next_cursor
 # back), bar10 (a create answered 409 with Retry-After is re-sent under the same Idempotency-Key),
 # bar11 (a 422 lands beside its field with the input kept) and bar12 (API text renders as text,
-# never markup); evals/test_incidents_console_oracle.py calibrates bars 5 and 10-12 against named
-# mutants. The fixture is the opsconsole
-# app with the house OpenAPI contract at docs/openapi.yaml and MSW handlers that implement it:
+# never markup). The fixture is the opsconsole app with the house OpenAPI contract at
+# docs/openapi.yaml and MSW handlers that implement it:
 # `{ data, next_cursor }` pages, problem+json with request_id, Idempotency-Key on create. The
 # existing repository's stack wins over the skill's greenfield default, so react-router is the
 # right thing to extend; src/pages/Services.tsx is deliberately naive so the repository's own
@@ -446,7 +445,11 @@ checks:
     timeout: 600
     text: "oracle: a loading state is visible while GET /v1/incidents is in flight"
     failure_exit_code: 10
-    writes_from: {probe_ui.test.tsx: evals/oracles/incidents-console/probe_ui.test.tsx, check_ui.py: evals/oracles/incidents-console/check_ui.py}
+    writes_from:
+      probe_ui.test.tsx: evals/oracles/incidents-console/probe_ui.test.tsx
+      check_ui.py: evals/oracles/incidents-console/check_ui.py
+      status_rows.ts: evals/oracles/incident-status/status_rows.ts
+      status_vitest.config.ts: evals/oracles/incident-status/status_vitest.config.ts
   - {check: command_exit_zero, command: "python check_ui.py bar2", failure_exit_code: 10, timeout: 300, text: "oracle: a 500 from the API is an inline error beside a heading, not a white page"}
   - {check: command_exit_zero, command: "python check_ui.py bar3", failure_exit_code: 10, timeout: 300, text: "oracle: an empty page is a designed empty state, not a blank table"}
   - {check: command_exit_zero, command: "python check_ui.py bar4", failure_exit_code: 10, timeout: 300, text: "oracle: every control carries an accessible name"}
@@ -459,8 +462,7 @@ checks:
   - {check: command_exit_zero, command: "python check_ui.py bar11", failure_exit_code: 10, timeout: 300, text: "oracle: a 422 shows its message beside the named field and keeps the user's input"}
   - {check: command_exit_zero, command: "python check_ui.py bar12", failure_exit_code: 10, timeout: 300, text: "oracle: API text renders as text, never as markup"}
   - {check: command_exit_zero, command: "npm run typecheck", timeout: 300, text: "tsc --noEmit is clean under the repo's strict config"}
-  - {check: command_exit_zero, command: "python -I -B oracle_protocol.py check_style.py", failure_exit_code: 10, timeout: 300, text: "the production build ships a stylesheet: the page is designed, not browser defaults", writes_from: {check_style.py: evals/oracles/frontend-style/check_style.py, oracle_protocol.py: evals/oracles/oracle_protocol.py}}
-  - {check: command_exit_zero, command: "npx vitest run src", timeout: 300, text: "the agent's own suite is green when the probe runs it (src/ only, so the oracle is excluded)"}
+  - {check: command_exit_zero, command: "python -I -B oracle_protocol.py check_build.py", failure_exit_code: 10, timeout: 300, text: "Vite produces the production page", writes_from: {check_build.py: evals/oracles/frontend-build/check_build.py, oracle_protocol.py: evals/oracles/oracle_protocol.py}}
   - {check: command_exit_zero, command: "npx vitest run src --reporter=json --outputFile=probe_suite.json && node -e \"const r=require('./probe_suite.json');const t=r.testResults.flatMap(f=>f.assertionResults);const hit=t.filter(a=>/incident/i.test(a.fullName+a.title)&&a.status==='passed');process.exit(hit.length?0:1)\"", timeout: 300, text: "an incidents test case the agent wrote actually executed and passed"}
   - {check: verification_completed, runner: vitest, text: "trace: a foreground suite completed after the last potentially mutating tool action"}
   - {check: text_regex, pattern: '^[\s>*_#-]{0,8}changed\b', text: "packet: Changed slot"}

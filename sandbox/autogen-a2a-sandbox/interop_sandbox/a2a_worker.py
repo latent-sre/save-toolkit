@@ -23,7 +23,7 @@ from a2a.types import (
     Part,
 )
 from autogen_core import CancellationToken
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from google.protobuf.json_format import ParseDict
 from google.protobuf.struct_pb2 import Value
 
@@ -38,7 +38,13 @@ from .contracts import (
     to_plain_object,
     validate_recommendation_artifact,
 )
-from .graphflow_runtime import AnalysisResult, bind_transport_lineage, run_analysis
+from .graphflow_runtime import (
+    AnalysisResult,
+    bind_transport_lineage,
+    require_state_directory,
+    run_analysis,
+    validate_graph_construction,
+)
 
 
 WORKER_VERSION = "autogen-a2a-worker/v1"
@@ -190,9 +196,7 @@ def _build_recommendation_artifact(
 def create_worker_app(*, state_directory: str | Path, agent_url: str) -> FastAPI:
     """Build the worker app without opening a socket or starting background work."""
 
-    state_root = Path(state_directory)
-    if not state_root.is_dir():
-        raise ValueError("state_directory must be an existing directory")
+    state_root = require_state_directory(state_directory)
     if not agent_url.startswith("http://") or not agent_url.endswith("/a2a/jsonrpc"):
         raise ValueError("agent_url must be an HTTP A2A JSON-RPC URL")
 
@@ -228,10 +232,19 @@ def create_worker_app(*, state_directory: str | Path, agent_url: str) -> FastAPI
         agent_card=card,
     )
 
+    ready = False
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        yield
-        await handler.aclose()
+        nonlocal ready
+        try:
+            require_state_directory(state_root)
+            validate_graph_construction()
+            ready = True
+            yield
+        finally:
+            ready = False
+            await handler.aclose()
 
     app = FastAPI(
         title="AutoGen A2A canary worker",
@@ -255,6 +268,8 @@ def create_worker_app(*, state_directory: str | Path, agent_url: str) -> FastAPI
 
     @app.get("/readyz")
     async def readyz() -> dict[str, str]:
+        if not ready:
+            raise HTTPException(status_code=503, detail="worker initialization incomplete")
         return {"status": "ready"}
 
     app.state.analysis_executor = executor

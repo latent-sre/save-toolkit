@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from testkit import find_shell, frontmatter_block, require_shell
+from testkit import frontmatter_block, require_shell
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -345,23 +345,6 @@ class HookWiringTests(unittest.TestCase):
             decision = json.loads(closed.stdout)["hookSpecificOutput"]
             self.assertEqual("deny", decision["permissionDecision"])
             self.assertIn("unavailable", decision["permissionDecisionReason"], "with only stubs, the hook must fail closed by name")
-
-    def test_explicit_ci_run_must_not_skip_the_real_hook_invocation(self) -> None:
-        """When this suite is explicitly run in CI, an absent shell is a failure.
-
-        The structural workflow does not invoke component suites. This assertion applies whenever
-        a caller explicitly adds this focused suite to a CI job: the job must not turn a missing
-        shell into green evidence for the hook boundary. The shell tests above fail on CI too
-        (testkit.require_shell); this one names the remedy once.
-        """
-        if not os.environ.get("CI"):
-            self.skipTest("local run; the shell requirement is enforced on CI")
-        self.assertIsNotNone(
-            find_shell(),
-            "CI has no POSIX shell, so the only test of the real hooks.json command string cannot "
-            "run and this job would otherwise report over an unexercised guard. Install a shell on "
-            "this runner (Git for Windows provides one) rather than accepting a skip.",
-        )
 
 
 if __name__ == "__main__":

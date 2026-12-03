@@ -5,6 +5,8 @@ import importlib.util
 import json
 import os
 import platform
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -259,65 +261,37 @@ class ActivateModuleTestCase(unittest.TestCase):
 
 
 class ActivationImportTests(ActivateModuleTestCase):
-    def test_host_entrypoint_imports_without_third_party_packages(self) -> None:
-        source = ACTIVATE_PATH.read_text(encoding="utf-8")
-        forbidden = (
-            "agent_framework",
-            "autogen_",
-            "from a2a",
-            "import a2a",
-            "import httpx",
-            "import yaml",
+    def test_stdlib_only_cli_exposes_exactly_the_public_commands(self) -> None:
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", str(ACTIVATE_PATH), "--help"],
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
-        for marker in forbidden:
-            with self.subTest(marker=marker):
-                self.assertNotIn(marker, source)
-        module = _load_activate()
-        self.assertTrue(callable(module.build_parser))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        choices = re.search(r"\{([^{}]+)\}", result.stdout)
+        self.assertIsNotNone(choices, result.stdout)
+        self.assertCountEqual(choices.group(1).split(","), ("build", "fresh", "resume"))
 
     def test_run_id_bound_reserves_space_for_the_artifact_prefix(self) -> None:
         self.assertEqual(self.module._validated_run_id("a" * 105), "a" * 105)
         with self.assertRaisesRegex(self.module.ActivationError, "run ID is malformed"):
             self.module._validated_run_id("a" * 106)
 
-    def test_parser_exposes_only_build_fresh_and_resume(self) -> None:
+    def test_parser_accepts_documented_command_arguments(self) -> None:
         parser = self.module.build_parser()
-        for command in ("build", "fresh", "resume"):
+        identity = ["--docker-context", "desktop-linux", "--source-revision", "1" * 40]
+        run = ["--run-id", "mission-healthy-001", "--evidence-root", os.getcwd()]
+        for command, arguments in (
+            ("build", identity),
+            (
+                "fresh",
+                [*identity, *run, "--case", "mission-healthy-001", "--approval-fixture", "PENDING"],
+            ),
+            ("resume", [*identity, *run, "--decision", "ACCEPT"]),
+        ):
             with self.subTest(command=command):
-                args = parser.parse_args(
-                    [
-                        command,
-                        "--docker-context",
-                        "desktop-linux",
-                        "--source-revision",
-                        "1" * 40,
-                        *(
-                            []
-                            if command == "build"
-                            else [
-                                "--run-id",
-                                "mission-healthy-001",
-                                "--evidence-root",
-                                os.getcwd(),
-                            ]
-                        ),
-                        *(
-                            [
-                                "--case",
-                                "mission-healthy-001",
-                                "--approval-fixture",
-                                "PENDING",
-                            ]
-                            if command == "fresh"
-                            else []
-                        ),
-                        *(
-                            ["--decision", "ACCEPT"]
-                            if command == "resume"
-                            else []
-                        ),
-                    ]
-                )
+                args = parser.parse_args([command, *arguments])
                 self.assertEqual(args.command, command)
 
     def test_invalid_cli_is_one_json_error_line(self) -> None:

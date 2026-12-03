@@ -433,34 +433,28 @@ class GraphSandboxAlertsTest(unittest.TestCase):
             with self.assertRaisesRegex(module.EvidenceError, "unsupported snapshot"):
                 module.evaluate_timeline([first, second])
 
-    def test_succeeded_bundle_without_start_or_receipt_is_rejected(self) -> None:
+    def test_succeeded_bundle_requires_a_start_and_matching_effect_receipts(self) -> None:
         module = _load_module()
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            malformed = _bundle(
-                root,
-                "false-success-001",
-                started_at="2026-08-30T11:45:00.000Z",
-                ended_at="2026-08-30T11:45:01.000Z",
-                outcome="SUCCEEDED",
-                events=[
-                    _event("false-success-001", 1, "run.accepted", "2026-08-30T11:45:00.000Z"),
-                    _event(
-                        "false-success-001",
-                        2,
-                        "run.terminal",
-                        "2026-08-30T11:45:01.000Z",
-                        data={
-                            "authoritative_result_id": AUTHORITATIVE_RESULT_ID,
-                            "outcome": "SUCCEEDED",
-                            "result": "terminal",
-                        },
-                    ),
-                ],
-            )
-
-            with self.assertRaisesRegex(module.EvidenceError, "run start|authoritative effect"):
-                module.evaluate_timeline([malformed])
+        run_id = "false-success-001"
+        start, end = "2026-08-30T11:45:00.000Z", "2026-08-30T11:45:01.000Z"
+        events, effects = _effect_fixture(run_id, started_at=start, ended_at=end, final_state="RECEIPT_RECORDED")
+        _, unconfirmed_effects = _effect_fixture(run_id, started_at=start, ended_at=end, final_state="UNKNOWN")
+        cases = (
+            ("run.started", [e for e in events if e["event_type"] != "run.started"], effects, "run start prefix"),
+            ("ledger receipt", events, unconfirmed_effects, "one authoritative effect receipt"),
+            ("receipt event", [e for e in events if e["event_type"] != "effect.receipt_recorded"],
+             effects, "events lack the authoritative effect receipt"),
+        )
+        for missing, remaining_events, remaining_effects, error in cases:
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as temporary:
+                # Keep the sequence valid so the evaluator reaches the missing piece of evidence.
+                bundle = _bundle(
+                    Path(temporary), run_id, started_at=start, ended_at=end, outcome="SUCCEEDED",
+                    events=[{**event, "sequence": i} for i, event in enumerate(remaining_events, start=1)],
+                    effects=remaining_effects,
+                )
+                with self.assertRaisesRegex(module.EvidenceError, error):
+                    module.evaluate_timeline([bundle])
 
     def test_non_contiguous_event_sequence_is_rejected(self) -> None:
         module = _load_module()

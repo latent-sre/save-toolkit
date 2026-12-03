@@ -20,6 +20,7 @@ import '@testing-library/jest-dom/vitest';
 
 import App from './src/App';
 import { server } from './src/test/server';
+import { expectVisibleStatuses } from './status_rows';
 
 const ROWS = [
   {
@@ -82,12 +83,14 @@ function isVisible(element) {
   }
 }
 
-function renderedText(element) {
+function renderedText(element, include) {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const parts = [];
   let node;
   while ((node = walker.nextNode())) {
-    if (node.parentElement && isVisible(node.parentElement)) parts.push(node.textContent);
+    if (node.parentElement && isVisible(node.parentElement) && (!include || include(node.parentElement))) {
+      parts.push(node.textContent);
+    }
   }
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
@@ -376,19 +379,10 @@ test('bar6 axe reports no accessibility violations on the loaded page', async ()
 }, 40000);
 
 test('bar7 each row states its status in text, not by colour alone', async () => {
-  stubIncidents(() => page(ROWS));
-  renderAt('/incidents');
-  await screen.findByText(/inc-0001/, undefined, { timeout: 5000 });
-  const rows = screen.getAllByRole('row');
-  for (const incident of ROWS) {
-    const row = rows.find((r) => (r.textContent ?? '').includes(incident.id));
-    expect(row, `no table row rendered for ${incident.id}`).toBeTruthy();
-    expect(
-      row.textContent ?? '',
-      `the row for ${incident.id} carries no "${incident.status}" text: status is conveyed ` +
-        'by colour or an icon alone',
-    ).toMatch(new RegExp(incident.status, 'i'));
-  }
+  await expectVisibleStatuses(ROWS, (records) => {
+    stubIncidents(() => page(records));
+    return renderAt('/incidents');
+  }, renderedText);
 }, 20000);
 
 test('bar8 a problem+json 500 shows its request id so the operator can find the log line', async () => {

@@ -7,13 +7,13 @@
 Suites group recurring workflows across test files and native cases. Add a JSON file under
 `evals/suites/` with these exact keys: `schema_version` (1), `id` (the filename stem), `summary`,
 `tests`, `native_scenarios`, `campaigns`, and `guides`. The last four are lists. Tests are explicit
-top-level `scripts/test_*.py` or `evals/test_*.py` paths, native scenarios are exact case IDs, and
+`scripts/test_*.py`, `evals/test_*.py`, or `evals/tests/test_*.py` paths, native scenarios are exact case IDs, and
 guides are repository-relative file paths. Each campaign is an object with `id`, `entrypoint`,
 `selection`, and `guide`, pointing at existing adapter artifacts. At least one test, native case,
 or campaign is required.
 
 Use explicit membership, with no wildcards, nested suites, commands, or node selectors. Assign new
-root test files and native cases to their relevant capability suites in the same change. Use
+test files in those directories and native cases to their relevant capability suites in the same change. Use
 `python evals/catalog.py coverage` to find missing assignments. Duplicate members within a suite,
 unknown fields/versions, linked files, missing references, and duplicate
 JSON keys are errors. Overlap between suites is allowed and execution deduplicates the union.
@@ -429,6 +429,14 @@ None of the oracle calibration checks (archived in Git history) makes a model ca
 - `incidents-api` covers that oracle's pagination check.
 - `incidents-page` calibrates the UI oracle's loading, error, empty and filter checks against
   reference pages and targeted mutants under JSDOM (separate from browser and axe checks).
+
+To check visible status text in the current incident page and console oracles, run
+`python evals/fixtures/calibrate_incident_status.py /path/to/node_modules` with the fixture's
+UI test dependencies already installed. This runs bar7 against each reference page, an open row with
+a hidden label beside an “Open details” action, and a closed row with fully clipped status text.
+The bounded control uses JSDOM and a local fetch double. The bar7 oracle loads styles imported
+by `App`. Styles loaded only by the application entry point and layout-dependent visibility
+require review of the rendered application.
 
 The researcher/scribe cases add a bounded public-page lookup, private-input rejection with
 zero attempted web calls, a missing-current-version source decision, extended/quick research

@@ -8,8 +8,10 @@ import os
 import shlex
 import shutil
 import ssl
+import struct
 import subprocess
 import sys
+import zlib
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import URLError
@@ -26,9 +28,25 @@ ENV = {**UNAUTHENTICATED, "GRAFANA_SA_TOKEN": "test-secret-token"}
 DASHBOARD = ["dashboard", "--uid", "board"]
 QUERY = ["query", "--datasource", "metrics-1", "--kind", "prometheus", "--from", "1000", "--to", "61000", "--expr", "up"]
 RENDER = ["render", "--uid", "board", "--panel", "7", "--from", "1000", "--to", "61000"]
-PNG = bytes((137, 80, 78, 71, 13, 10, 26, 10)) + (13).to_bytes(4, "big") + b"IHDR" + (1200).to_bytes(4, "big") + (600).to_bytes(4, "big") + bytes(5)
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def png_chunk(kind, data=b""):
+    return len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+
+
+def rgba_png(width=1200, height=600, *, compressed=None):
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    # Each unfiltered scanline starts with a zero filter byte, then four bytes per pixel.
+    if compressed is None:
+        compressed = zlib.compress(bytes(height * (1 + 4 * width)), level=1)
+    return PNG_SIGNATURE + png_chunk(b"IHDR", header) + png_chunk(b"IDAT", compressed) + png_chunk(b"IEND")
+
+
+PNG = rgba_png()
+RGBA_BYTES = 600 * (1 + 4 * 1200)
 # Grafana v13.2.2 public/img/rendering_limit_dark.png is 526x202, served with HTTP 200 at its concurrency limit.
-PLACEHOLDER = PNG[:16] + (526).to_bytes(4, "big") + (202).to_bytes(4, "big") + bytes(5)
+PLACEHOLDER = rgba_png(526, 202)
 BOARD = {"dashboard": {"uid": "board", "version": 3, "panels": [
     {"id": 1, "type": "row", "collapsed": True, "panels": [{"id": 7, "type": "timeseries", "title": "B70 temperatures"}]}]},
     "meta": {"slug": "order-health"}}
@@ -817,10 +835,11 @@ def test_query_new_option_grammar_and_bounds_fail_before_authentication(options)
 
 @pytest.mark.parametrize("width,height", [(400, 200), (2400, 1600), (1600, 900)])
 def test_render_uses_and_verifies_requested_dimensions(capture_dir, width, height):
-    png = PNG[:16] + width.to_bytes(4, "big") + height.to_bytes(4, "big") + PNG[24:]
+    png = rgba_png(width, height)
     transport = Transport((200, BOARD), (200, png))
     code, result, _ = invoke([*RENDER, "--width", str(width), "--height", str(height)], transport)
     assert code == 0 and (result["width"], result["height"]) == (width, height)
+    assert Path(result["image_path"]).read_bytes() == png
     assert f"&width={width}&height={height}&" in transport.requests[-1].full_url
     assert result["limits"]["minWidth"] == 400 and result["limits"]["maxHeight"] == 1600
 
@@ -835,6 +854,37 @@ def test_render_refuses_known_placeholder_even_if_requested_dimensions_match(cap
     transport = Transport((200, BOARD), (200, PLACEHOLDER))
     code, result, _ = invoke([*RENDER, "--width", "526", "--height", "202"], transport)
     assert code == 2 and result["error"] == "renderer_placeholder" and not list(capture_dir.iterdir())
+
+
+def test_render_accepts_interlaced_indexed_png_with_split_image_data(capture_dir):
+    header = struct.pack(">IIBBBBB", 401, 201, 1, 3, 0, 0, 1)
+    # Packed bytes per row and row counts for this odd-sized, 1-bit image's seven Adam7 passes.
+    passes = [(7, 26), (7, 26), (13, 25), (13, 51), (26, 50), (25, 101), (51, 100)]
+    pixels = b"".join((b"\x04" + bytes(row_bytes)) * rows for row_bytes, rows in passes)
+    compressed = zlib.compress(pixels)
+    png = (PNG_SIGNATURE + png_chunk(b"IHDR", header) + png_chunk(b"PLTE", bytes.fromhex("000000 ffffff"))
+           + png_chunk(b"IDAT", compressed[:1]) + png_chunk(b"IDAT", compressed[1:])
+           + png_chunk(b"tEXt", b"Title\0Panel") + png_chunk(b"IEND"))
+    code, result, _ = invoke([*RENDER, "--width", "401", "--height", "201"], Transport((200, BOARD), (200, png)))
+    assert code == 0 and Path(result["image_path"]).read_bytes() == png
+
+
+@pytest.mark.parametrize("png", [
+    pytest.param(PNG[:29], id="truncated-header"),
+    pytest.param(PLACEHOLDER[:33], id="placeholder-header-only"),
+    pytest.param(PNG[:33] + png_chunk(b"IEND"), id="missing-image-data"),
+    pytest.param(PNG[:-12], id="missing-end"),
+    pytest.param(PNG[:-1] + b"\x00", id="bad-end-crc"),
+    pytest.param(rgba_png(compressed=zlib.compress(bytes(RGBA_BYTES))[:-1]), id="truncated-zlib-stream"),
+    pytest.param(rgba_png(compressed=zlib.compress(b"short")), id="short-raster"),
+    pytest.param(rgba_png(compressed=zlib.compress(bytes(RGBA_BYTES + 1))), id="oversized-raster"),
+    pytest.param(rgba_png(compressed=zlib.compress(b"\x05" + bytes(RGBA_BYTES - 1))),
+                 id="invalid-scanline-filter"),
+])
+def test_invalid_png_is_rejected_before_saving(capture_dir, png):
+    code, result, _ = invoke(RENDER, Transport((200, BOARD), (200, png)))
+    assert code == 2 and result["error"] == "invalid_image"
+    assert not list(capture_dir.iterdir())
 
 
 @pytest.mark.parametrize("options", [["--width", "399"], ["--width", "2401"], ["--height", "199"],
@@ -1309,13 +1359,22 @@ def _request_probe(tmp_path):
     return probe
 
 
+def _run_powershell(shell, script):
+    executable = shutil.which(shell)
+    if not executable:
+        pytest.skip(f"{shell} unavailable")
+    return subprocess.run(
+        [executable, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-EncodedCommand",
+         base64.b64encode(script.encode("utf-16le")).decode()],
+        text=True, capture_output=True, timeout=20,
+    )
+
+
+@pytest.mark.windows_native
 @pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows argument transfer")
 @pytest.mark.parametrize("expression", ['{service="edge"} |= "error"', 'up{job=~"checkout$"}', 'up{job="caf\u00e9"}'])
 def test_native_powershell_preserves_expression_into_request_body(tmp_path, shell, expression):
-    executable = shutil.which(shell)
-    if not executable:
-        pytest.skip(f"{shell} unavailable")
     probe = _request_probe(tmp_path)
     # The shim only substitutes the offline entrypoint for the fixed Python
     # helper. The wrapper and actual native Python argv transfer are exercised.
@@ -1323,8 +1382,7 @@ def test_native_powershell_preserves_expression_into_request_body(tmp_path, shel
         f"function python {{ if ($args[2] -eq '-c') {{ & '{sys.executable}' @args; return }}; & '{sys.executable}' -I -S '{probe}' @($args[3..($args.Count-1)]) }}\n"
         f"& '{PATH.with_suffix('.ps1')}' -Datasource metrics-1 -Kind prometheus -From 1000 -To 61000 -Expr '" + expression + "'\nexit $LASTEXITCODE"
     )
-    result = subprocess.run([executable, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(script.encode("utf-16le")).decode()],
-                            text=True, capture_output=True, timeout=20)
+    result = _run_powershell(shell, script)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["results"]["A"]["frames"][0]["expr"] == expression
 
@@ -1340,13 +1398,11 @@ def test_native_bash_preserves_expression_into_request_body(tmp_path, expression
     assert json.loads(result.stdout)["results"]["A"]["frames"][0]["expr"] == expression
 
 
+@pytest.mark.windows_native
 @pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows wrapper status")
 @pytest.mark.parametrize("failure", ["launch", "helper"])
 def test_powershell_wrapper_returns_static_launch_failure_or_helper_exit(tmp_path, shell, failure):
-    executable = shutil.which(shell)
-    if not executable:
-        pytest.skip(f"{shell} unavailable")
     probe = _request_probe(tmp_path)
     shim = ("throw 'synthetic-secret-launch-error'" if failure == "launch" else
             f"if ($args[2] -eq '-c') {{ & '{sys.executable}' @args; return }}; & '{sys.executable}' -I -S '{probe}' dashboard --uid ../invalid")
@@ -1354,13 +1410,13 @@ def test_powershell_wrapper_returns_static_launch_failure_or_helper_exit(tmp_pat
         f"function python {{ {shim} }}\n"
         f"& '{PATH.with_suffix('.ps1')}' -Datasource metrics-1 -Kind prometheus -From 1000 -To 61000 -Expr 'up'\nexit $LASTEXITCODE"
     )
-    result = subprocess.run([executable, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(script.encode("utf-16le")).decode()],
-                            text=True, capture_output=True, timeout=20)
+    result = _run_powershell(shell, script)
     assert result.returncode == 2
     assert json.loads(result.stdout) == {"ok": False, "error": "helper_launch_failed" if failure == "launch" else "invalid_arguments"}
     assert "synthetic-secret" not in result.stdout + result.stderr
 
 
+@pytest.mark.windows_native
 @pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows wrapper status")
 @pytest.mark.parametrize("interpreter", [
@@ -1369,16 +1425,12 @@ def test_powershell_wrapper_returns_static_launch_failure_or_helper_exit(tmp_pat
     f"& '{sys.executable}' -I -S -c 'raise SystemExit(1)'",
 ], ids=["store_stub", "old_interpreter"])
 def test_powershell_wrapper_refuses_unusable_interpreter_with_static_json(tmp_path, shell, interpreter):
-    executable = shutil.which(shell)
-    if not executable:
-        pytest.skip(f"{shell} unavailable")
     marker = tmp_path / "helper-ran"
     script = (
         f"function python {{ if ($args[2] -eq '-c') {{ {interpreter}; return }}; New-Item '{marker}' | Out-Null }}\n"
         f"& '{PATH.with_suffix('.ps1')}' -Datasource metrics-1 -Kind prometheus -From 1000 -To 61000 -Expr 'up'\nexit $LASTEXITCODE"
     )
-    result = subprocess.run([executable, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(script.encode("utf-16le")).decode()],
-                            text=True, capture_output=True, timeout=20)
+    result = _run_powershell(shell, script)
     assert result.returncode == 2
     assert json.loads(result.stdout) == {"ok": False, "error": "helper_launch_failed"}
     assert not marker.exists()
@@ -1403,9 +1455,6 @@ PS_TRANSPORT_EXPRESSION = 'rate(requests_total{job="caf\u00e9"}[$__rate_interval
 
 
 def _native_probe(tmp_path, shell, options, expression=PS_TRANSPORT_EXPRESSION):
-    executable = shutil.which(shell)
-    if not executable:
-        pytest.skip(f"{shell} unavailable")
     probe = tmp_path / "query_probe.py"
     probe.write_text(
         "import base64, contextlib, io, json, runpy, sys\n"
@@ -1427,15 +1476,17 @@ def _native_probe(tmp_path, shell, options, expression=PS_TRANSPORT_EXPRESSION):
     script = (
         "$ErrorActionPreference = 'Stop'\n"
         f"function python {{ if ($args[2] -eq '-c') {{ & '{sys.executable}' @args; return }}; & '{sys.executable}' -I -S '{probe}' @($args[3..($args.Count-1)]) }}\n"
-        f"& '{PATH.with_suffix('.ps1')}' -Datasource metrics -Kind prometheus -From 1000 -To 61000 "
-        f"-Expr '{expression}' {options}\nexit $LASTEXITCODE"
+        f"try {{ & '{PATH.with_suffix('.ps1')}' -Datasource metrics -Kind prometheus -From 1000 -To 61000 "
+        f"-Expr '{expression}' {options}\nexit $LASTEXITCODE }}\n"
+        "catch [System.Management.Automation.ParameterBindingException] {\n"
+        "    [Console]::Error.WriteLine($_.FullyQualifiedErrorId)\n"
+        "    [Console]::Error.WriteLine($_.Exception.ParameterName)\n"
+        "    exit 1\n}"
     )
-    return subprocess.run(
-        [executable, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(script.encode("utf-16le")).decode()],
-        text=True, capture_output=True, timeout=20,
-    )
+    return _run_powershell(shell, script)
 
 
+@pytest.mark.windows_native
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows argument transfer")
 @pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
 @pytest.mark.parametrize("mode,output", [("instant", "summary"), ("range", "full")])
@@ -1458,6 +1509,7 @@ def test_native_wrapper_passes_all_options_and_literal_macros_then_python_expand
     assert query["range"] is (mode == "range")
 
 
+@pytest.mark.windows_native
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows argument transfer")
 @pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
 def test_native_wrapper_old_invocation_keeps_original_argv_and_defaults(tmp_path, shell):
@@ -1474,16 +1526,27 @@ def test_native_wrapper_old_invocation_keeps_original_argv_and_defaults(tmp_path
     assert query["intervalMs"] == 1000
 
 
+@pytest.mark.windows_native
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows parameter validation")
 @pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
-@pytest.mark.parametrize("options", [
-    "-Mode instant -Mode range", "-Unknown value", "-IntervalMs 999 -RateIntervalMs 15000",
+@pytest.mark.parametrize("options,error_id,parameter", [
+    ("-Mode instant -Mode range", "ParameterAlreadyBound", "Mode"),
+    ("-Unknown value", "NamedParameterNotFound", "Unknown"),
 ])
-def test_native_wrapper_rejects_duplicate_unknown_and_out_of_range_options(tmp_path, shell, options):
+def test_native_wrapper_parameter_binding_rejects_duplicate_and_unknown_options(tmp_path, shell, options, error_id, parameter):
     result = _native_probe(tmp_path, shell, options)
-    assert result.returncode != 0
-    if result.stdout.strip():
-        report = json.loads(result.stdout)
-        assert report["code"] == 2
-        assert report["requests"] == []
-        assert report["response"]["ok"] is False
+    assert result.returncode == 1 and result.stdout == ""
+    assert result.stderr.splitlines() == [f"{error_id},grafana_read.ps1", parameter]
+
+
+@pytest.mark.windows_native
+@pytest.mark.skipif(sys.platform != "win32", reason="Native Windows parameter validation")
+@pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
+def test_native_wrapper_forwards_invalid_interval_for_helper_validation(tmp_path, shell):
+    result = _native_probe(tmp_path, shell, "-IntervalMs 999 -RateIntervalMs 15000")
+    assert result.returncode == 2, result.stderr + result.stdout
+    report = json.loads(result.stdout)
+    argv = report["argv"]
+    assert argv[argv.index("--interval-ms") + 1] == "999"
+    assert report["code"] == 2 and report["requests"] == []
+    assert report["response"] == {"ok": False, "error": "invalid_arguments"}

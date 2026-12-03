@@ -14,6 +14,7 @@ import shutil
 import stat
 import tempfile
 from collections.abc import Iterator, Mapping
+from contextlib import suppress
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -550,9 +551,19 @@ def main(argv: list[str] | None = None) -> int:
             if args.write:
                 parser.error("export the command preview separately from --write")
             destination = args.copilot_command_preview
+            preview = render_copilot_agent(root / "agents/sre-assistant.md", command_preview=True).encode("utf-8")
             destination.parent.mkdir(parents=True, exist_ok=True)
-            with destination.open("x", encoding="utf-8", newline="\n") as stream:
-                stream.write(render_copilot_agent(root / "agents/sre-assistant.md", command_preview=True))
+            created = None
+            try:
+                with destination.open("xb") as stream:
+                    created = os.fstat(stream.fileno())
+                    stream.write(preview)
+            except OSError:
+                if created is not None:
+                    with suppress(FileNotFoundError):
+                        if os.path.samestat(created, destination.lstat()):
+                            destination.unlink()
+                raise
             print(f"Exported unaccepted VS Code command preview: {destination}")
             return 0
         if args.write:

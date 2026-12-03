@@ -1,0 +1,8 @@
+.status-clip-inset, .status-clip-rect {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.status-clip-inset { clip-path: inset(50%); }
+.status-clip-rect { clip: rect(0, 0, 0, 0); }
