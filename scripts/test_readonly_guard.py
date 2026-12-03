@@ -1249,7 +1249,10 @@ class CrossPlatformReads(unittest.TestCase):
         }}
         sentinel = "synthetic-credential-regression-value"
         env["GRAFANA_SA_TOKEN"] = sentinel
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
+        # All three cmdlets ship with Windows PowerShell. Limit discovery to those modules
+        # so the runner's installed modules cannot affect this serialization check.
+        script = r'$env:PSModulePath = "$PSHOME\Modules"; ' + command
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", script],
                                 env=env, text=True, capture_output=True, timeout=20)
         self.assertEqual(0, result.returncode)
         self.assertNotIn(sentinel, result.stdout)
