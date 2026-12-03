@@ -28,13 +28,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import NamedTuple
 from unittest.mock import patch
 
 from testkit import frontmatter_block, load_path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONVERTER = ROOT / "skills" / "operational-docs" / "scripts" / "confluence_to_runbook.py"
+converter = load_path(CONVERTER, "confluence_to_runbook")
 # The published `schemas/runbook-frontmatter-v1.schema.json` was removed in the 2026-09-02
 # retention pass, so the template is the frontmatter contract now.
 # Pinning the converter to the template is the stronger binding anyway: the template is the file a
@@ -64,20 +67,34 @@ VIEW_HTML = """<html><head><title>Restart the checkout worker</title></head><bod
 </body></html>"""
 
 
-def child_env() -> dict[str, str]:
-    """Pin the child's stdout encoding so both ends of the pipe agree on every host.
+class ConverterResult(NamedTuple):
+    returncode: int
+    stdout: str
+    stderr: str
 
-    The report echoes source headings, so it carries whatever Unicode the page had. Without
-    this pin the child encodes with an inherited PYTHONIOENCODING while `subprocess` decodes
-    with the locale encoding, and any byte the locale lacks makes `proc.stdout` None instead
-    of raising -- a decode error surfaces as an unrelated TypeError several assertions later.
-    """
-    return {**os.environ, "PYTHONIOENCODING": "utf-8"}
+
+def invoke_converter(argv: list[str], process_encoding: str | None) -> ConverterResult:
+    """Use a real interpreter when the test checks an OS exit status or a pipe encoding."""
+    if process_encoding is not None:
+        proc = subprocess.run(
+            [sys.executable, str(CONVERTER), *argv], capture_output=True, text=True, encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": process_encoding}, timeout=30, check=False,
+        )
+        return ConverterResult(proc.returncode, proc.stdout, proc.stderr)
+
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with redirect_stdout(stdout), redirect_stderr(stderr):
+        try:
+            code = converter.main(argv)
+        except SystemExit as error:  # argparse exits on invalid input.
+            if not isinstance(error.code, int):
+                raise
+            code = error.code
+    return ConverterResult(code, stdout.getvalue(), stderr.getvalue())
 
 
 def run_converter(content: str | None, *args: str, name: str = "page.html", output: str = "draft.md",
-                  env: dict[str, str] | None = None,
-                  existing: str | None = None) -> tuple[subprocess.CompletedProcess, str | None]:
+                  process_encoding: str | None = None, existing: str | None = None) -> tuple[ConverterResult, str | None]:
     """Run the converter on a source file called `name`, whose suffix selects page JSON or HTML.
 
     `content=None` leaves the source uncreated. Returns (proc, draft), the draft None when no output
@@ -90,10 +107,7 @@ def run_converter(content: str | None, *args: str, name: str = "page.html", outp
             src.write_text(content, encoding="utf-8")
         if existing is not None:
             out.write_text(existing, encoding="utf-8")
-        proc = subprocess.run(
-            [sys.executable, str(CONVERTER), str(src), "-o", str(out), "--service-id", "checkout-worker", *args],
-            capture_output=True, text=True, encoding="utf-8", env=env or child_env(), timeout=30,
-        )
+        proc = invoke_converter([str(src), "-o", str(out), "--service-id", "checkout-worker", *args], process_encoding)
         draft = out.read_text(encoding="utf-8") if out.exists() else None
     return proc, draft
 
@@ -108,7 +122,7 @@ def slot_text(draft: str, slot: str) -> str:
 
 
 class ConverterTest(unittest.TestCase):
-    def convert(self, content: str, *args: str, **options) -> tuple[subprocess.CompletedProcess, str]:
+    def convert(self, content: str, *args: str, **options) -> tuple[ConverterResult, str]:
         """run_converter that requires success: exit 0 and a written draft."""
         proc, draft = run_converter(content, *args, **options)
         self.assertEqual(0, proc.returncode, proc.stderr)
@@ -119,7 +133,7 @@ class ConverterTest(unittest.TestCase):
 class ConfluenceImportTest(ConverterTest):
     def test_view_export_produces_an_attributed_unverified_runbook_draft(self) -> None:
         source_url = "https://example.atlassian.net/wiki/pages/123"
-        proc, draft = self.convert(VIEW_HTML, "--source-url", source_url)
+        proc, draft = self.convert(VIEW_HTML, "--source-url", source_url, process_encoding="utf-8")
 
         with self.subTest("frontmatter"):
             fields = frontmatter_fields(draft)
@@ -283,28 +297,10 @@ class ConfluenceImportTest(ConverterTest):
     def test_missing_output_parent_is_created_for_first_import(self) -> None:
         self.convert(VIEW_HTML, output="docs/runbooks/draft.md")
 
-    def test_report_survives_a_hostile_inherited_encoding(self) -> None:
-        # The bug this pins: the child encoded with an inherited PYTHONIOENCODING while the parent
-        # decoded with the locale encoding, so a curly quote the locale lacked killed the reader
-        # thread and left proc.stdout as None -- surfacing as a TypeError, not a decode error.
-        #
-        # Setting a conflicting value here makes the mismatch reachable on every host instead of
-        # only on one with a non-UTF-8 locale. Honest limit: this kills the child-env pin on any
-        # host, but the parent's explicit decoder is unobservable where the locale is already
-        # UTF-8 -- identical behavior -- so the Windows CI leg remains its only coverage.
-        with patch.dict(os.environ, {"PYTHONIOENCODING": "cp1252"}):
-            proc, draft = run_converter(VIEW_HTML)
-        self.assertIsNotNone(proc.stdout, "a decode failure silently nulls stdout")
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        # The exact non-ASCII the locale mismatch chokes on must round-trip, not be replaced.
-        self.assertIn("“Restart the checkout worker”", proc.stdout)
-        self.assertRegex(proc.stdout, r"[Mm]acro")
-        self.assertIn("Restart the checkout worker", draft)
-
     def test_unreadable_input_fails_loudly(self) -> None:
         # Both paths live in a real temp dir so the case stays cross-platform (Gate A runs on
         # Windows too); the source path simply never gets created.
-        proc, draft = run_converter(None, name="nonexistent/page.html")
+        proc, draft = run_converter(None, name="nonexistent/page.html", process_encoding="utf-8")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("cannot read", proc.stderr)
         self.assertIsNone(draft, "no draft may be written on failure")
@@ -414,7 +410,6 @@ class ConfluenceContentTest(ConverterTest):
         self.assertEqual(section("Post-Incident"), slot_text(draft, "Post-Incident").strip("\n"))
 
     def test_an_unreadable_template_fails_without_writing_a_draft(self) -> None:
-        converter = load_converter("confluence_import_template_test")
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "page.html"
             output = Path(tmp) / "draft.md"
@@ -547,12 +542,6 @@ class ConfluenceContentTest(ConverterTest):
         self.assertEqual(frontmatter_fields(draft)['runbook_id'], 'restart-payments')
 
 
-def load_converter(name: str):
-    """Import the converter in-process; it stays registered only while it executes."""
-    with patch.dict(sys.modules):
-        return load_path(CONVERTER, name)
-
-
 class ConfluenceImportPathTest(ConverterTest):
     """The documented import path: page JSON in, provenance kept, nothing silently lost or replaced."""
 
@@ -614,14 +603,13 @@ class ConfluenceImportPathTest(ConverterTest):
 
     def test_removed_force_option_cannot_replace_existing_history(self) -> None:
         history = "| 2026-02-18 | INC-8841 | 3 | steps 1-2 | — | PR #412 |\n"
-        proc, draft = run_converter(self.PAGE_JSON, "--force", name="page.json", existing=history)
+        proc, draft = run_converter(self.PAGE_JSON, "--force", name="page.json", existing=history, process_encoding="utf-8")
         self.assertEqual(history, draft, "a legacy --force attempt must preserve incident history")
         self.assertEqual(2, proc.returncode)
         self.assertIn("unrecognized arguments: --force", proc.stderr)
         self.assertNotIn("Draft written:", proc.stdout)
 
     def test_output_created_during_conversion_is_preserved(self) -> None:
-        converter = load_converter("confluence_import_race_test")
 
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "page.json"
@@ -650,7 +638,6 @@ class ConfluenceImportPathTest(ConverterTest):
             self.assertNotIn("Draft written:", stdout.getvalue())
 
     def test_the_caller_can_date_the_conversion(self) -> None:
-        converter = load_converter("confluence_import_date_test")
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "page.json"
             source.write_text(self.PAGE_JSON, encoding="utf-8")
@@ -662,9 +649,8 @@ class ConfluenceImportPathTest(ConverterTest):
     def test_report_prints_non_ascii_headings_on_a_legacy_stdout(self) -> None:
         # Captured stdout (an agent's Bash, CI, `> log`) can default to a legacy code page; the draft
         # is written before the report prints, so an encode error there left a draft and exit 1.
-        env = {**os.environ, "PYTHONIOENCODING": "ascii"}
         html = "<h1>Recovery</h1><h2>⚠️ Rollback → safe path</h2><p>Undo the change.</p>"
-        proc, _ = self.convert(html, env=env)
+        proc, _ = self.convert(html, process_encoding="ascii")
         self.assertIn("⚠️ Rollback → safe path", proc.stdout)
 
     def test_headings_match_word_starts_and_contacts_outrank_alerts(self) -> None:

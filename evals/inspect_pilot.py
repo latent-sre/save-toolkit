@@ -15,7 +15,7 @@ from inspect_ai.scorer import Score, Scorer, Target, accuracy, scorer
 from inspect_ai.solver import TaskState
 from inspect_ai.util import sandbox
 from inspect_swe import claude_code
-from probe.constants import oracle_source, stays_inside
+from probe.constants import oracle_source, resolve_fixture_sources, stays_inside
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "evals/build-scenarios/build-software-engineer-cli-with-tests.yaml"
@@ -24,7 +24,7 @@ ARTIFACT_CHECKS = {"file_exists", "glob_exists", "command_exit_zero", "command_o
 
 
 def pilot_spec() -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
-    spec = yaml.safe_load(SCENARIO.read_text(encoding="utf-8"))
+    spec = dict(resolve_fixture_sources(yaml.safe_load(SCENARIO.read_text(encoding="utf-8"))))
     checks, omitted = [], []
     for check in spec["checks"]:
         if check["check"] not in ARTIFACT_CHECKS:
@@ -135,6 +135,7 @@ def wordfreq(claude_version: str = "latest") -> Task:
             "assessment_scope": "artifact_only",
             "native_fleet_parity": False,
             "scenario_sha256": hashlib.sha256(SCENARIO.read_bytes()).hexdigest(),
+            "fixture_files_sha256": hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest(),
             "artifact_checks_sha256": hashlib.sha256(json.dumps(checks, sort_keys=True).encode()).hexdigest(),
             "omitted_checks": omitted,
             "claude_version_requested": claude_version,

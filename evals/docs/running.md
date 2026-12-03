@@ -142,6 +142,7 @@ It runs the fixture's file, glob, and command checks and records the remaining c
 Save Toolkit plugin or pin its software-engineer agent: this is an **artifact-only integration
 pilot**, not native fleet acceptance. The existing runner remains authoritative for plugin
 identity, routing, hooks, delegation, calibrated judging, and conversation continuity.
+The task records separate digests for the scenario YAML, the resolved fixture files and the artifact checks.
 
 Install the locked optional eval dependencies with `uv sync --locked --group evals` for Inspect AI,
 Inspect SWE and the Anthropic SDK required by the Claude bridge.

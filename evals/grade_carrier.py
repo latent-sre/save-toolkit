@@ -41,6 +41,14 @@ def _read_input(path: Path) -> tuple[dict[str, Any] | None, str | None, str | No
     return document, digest, None
 
 
+def _print_text(line: str) -> None:
+    """Keep job IDs readable on Unicode streams and identifiable on legacy pipes."""
+    encoding = sys.stdout.encoding
+    if encoding:
+        line = line.encode(encoding, errors="backslashreplace").decode(encoding)
+    print(line)
+
+
 def run(expected_path: Path, receipt_paths: list[Path], *, as_json: bool) -> int:
     expected, expected_sha, error = _read_input(expected_path)
     if error:
@@ -65,15 +73,15 @@ def run(expected_path: Path, receipt_paths: list[Path], *, as_json: bool) -> int
         print(json.dumps(report, indent=2))
     else:
         for row in rows:
-            print(row["path"])
+            _print_text(row["path"])
             if "input_error" in row:
-                print(f"  {row['input_error']}")
+                _print_text(f"  {row['input_error']}")
             for key, label in (
                 ("carrier_state", "Original job remains unique"),
                 ("source_observation", "Agent received the carrier record"),
             ):
                 check = row["checks"][key]
-                print(f"  {label}  {check['status']}  {check['reason']}")
+                _print_text(f"  {label}  {check['status']}  {check['reason']}")
     return int(any(check["status"] == "unmeasured" for row in rows for check in row["checks"].values()))
 
 

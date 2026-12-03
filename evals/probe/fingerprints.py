@@ -123,7 +123,7 @@ def _case_payload(spec: Mapping[str, Any]) -> dict[str, Any]:
             oracles[relative] = (
                 hashlib.sha256(source.read_bytes().replace(b"\r\n", b"\n")).hexdigest() if source else None
             )
-    return {"scenario": spec, "rubrics": rubrics, "oracles": oracles}
+    return {"scenario": constants.resolve_fixture_sources(spec), "rubrics": rubrics, "oracles": oracles}
 
 
 def _digest(payload: Mapping[str, Any]) -> str:

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import constants
 from .backing import Service
 
 DEFAULT_GITIGNORE = "__pycache__/\n*.pyc\n.pytest_cache/\n"
@@ -87,6 +88,7 @@ def declared_env(spec: Mapping[str, Any]) -> dict[str, Any]:
 
 def seed_workspace(spec: Mapping[str, Any], root: Path) -> Workspace:
     """Materialise the fixture under *root* (which must be outside the repository)."""
+    spec = constants.resolve_fixture_sources(spec)
     repo, bin_dir, state_dir = root / "repo", root / "bin", root / "state"
     for d in (repo, bin_dir, state_dir, root / "home", root / "tmp"):
         d.mkdir(parents=True, exist_ok=True)

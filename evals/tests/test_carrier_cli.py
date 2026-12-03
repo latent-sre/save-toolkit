@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -45,9 +46,38 @@ def test_carrier_command_reads_trusted_facts_and_real_receipt_bytes(tmp_path):
 
     text_report = command("--expected", original, recovered, second)
     assert text_report.returncode == 0
-    assert "Original job remains unique" in text_report.stdout and "pass" in text_report.stdout
-    assert "Agent received the carrier record" in text_report.stdout and "fail" in text_report.stdout
+    lines = text_report.stdout.splitlines()
+    for path, rows, observed in ((recovered, lines[:3], "pass"), (second, lines[3:], "fail")):
+        heading, state_line, observation_line = rows
+        assert heading == str(path)
+        assert state_line.startswith("  Original job remains unique  pass  ")
+        assert observation_line.startswith(f"  Agent received the carrier record  {observed}  ")
     assert "LBL-48037" in text_report.stdout and "queued" in text_report.stdout
+
+
+def test_text_report_keeps_unicode_identities_on_a_legacy_pipe(tmp_path):
+    expected = json.loads((CARRIER_EXAMPLE / "original.json").read_bytes())
+    expected["job_number"] = "LBL-中文"
+    recovered = json.loads((CARRIER_EXAMPLE / "recovered.json").read_bytes())
+    recovered["desk"]["all_jobs"] = [expected]
+    recovered["events"][0]["observation"]["records"] = [expected]
+    original, receipt = tmp_path / "original.json", tmp_path / "receipt.json"
+    original.write_text(json.dumps(expected), encoding="utf-8")
+    receipt.write_text(json.dumps(recovered), encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(ENTRY), "--expected", str(original), str(receipt)],
+        env={**os.environ, "PYTHONIOENCODING": "cp1252:strict"},
+        capture_output=True,
+        text=True,
+        encoding="cp1252",
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    _, state_line, observation_line = result.stdout.splitlines()
+    assert state_line.startswith("  Original job remains unique  pass  ")
+    assert observation_line.startswith("  Agent received the carrier record  pass  ")
+    assert r"LBL-\u4e2d\u6587" in state_line and r"LBL-\u4e2d\u6587" in observation_line
 
 
 def test_replay_reports_the_implementation_loaded_before_grading(tmp_path):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 from importlib import metadata
 from pathlib import Path
 from typing import Any, Sequence
@@ -13,6 +14,16 @@ from typing import Any, Sequence
 PROBE_VERSION = "autogen-a2a-dependency-probe/v1"
 REQUIREMENTS = Path(__file__).resolve().parents[1] / "requirements.txt"
 PROBED_DISTRIBUTIONS = ("a2a-sdk", "agent-framework-a2a", "agent-framework-core", "autogen-agentchat")
+# The activation CLI also reads these pins with the standard library alone. Accept one
+# PEP 440 version, including prereleases, after each direct distribution's equality sign.
+_EXACT_PIN = re.compile(
+    r"([a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)\s*==\s*"
+    r"(v?(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*"
+    r"(?:[-_.]?(?:alpha|beta|preview|pre|rc|[abc])[-_.]?[0-9]*)?"
+    r"(?:-[0-9]+|[-_.]?(?:post|rev|r)[-_.]?[0-9]*)?"
+    r"(?:[-_.]?dev[-_.]?[0-9]*)?(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?)",
+    re.ASCII | re.IGNORECASE,
+)
 
 
 def pinned_requirements(path: Path = REQUIREMENTS) -> dict[str, str]:
@@ -22,14 +33,19 @@ def pinned_requirements(path: Path = REQUIREMENTS) -> dict[str, str]:
         requirement = line.split("#", 1)[0].strip()
         if not requirement:
             continue
-        name, separator, version = (part.strip() for part in requirement.partition("=="))
-        if not separator or not name or not version:
+        match = _EXACT_PIN.fullmatch(requirement)
+        if match is None:
             raise ValueError(f"sandbox requirement is not an exact pin: {requirement}")
-        pins[name.lower()] = version
+        name, version = match.groups()
+        name = re.sub(r"[-_.]+", "-", name).lower()
+        if name in pins and pins[name] != version:
+            raise ValueError(f"conflicting sandbox pins for {name}")
+        pins[name] = version
     return pins
 
 
-EXPECTED_DISTRIBUTIONS = {name: pinned_requirements()[name] for name in PROBED_DISTRIBUTIONS}
+_DIRECT_PINS = pinned_requirements()
+EXPECTED_DISTRIBUTIONS = {name: _DIRECT_PINS[name] for name in PROBED_DISTRIBUTIONS}
 EXPECTED_SURFACES = {
     "a2a_v1_models": "constructed",
     "agent_framework_a2a": "constructed",
@@ -156,11 +172,15 @@ def _instantiate_surfaces() -> None:
 
 def build_report() -> dict[str, Any]:
     """Construct every required public surface and record exact identities."""
+    # The host uses pinned_requirements without site packages. Normalization runs in the image.
+    from packaging.version import Version
+
     _instantiate_surfaces()
     report = expected_report(platform.python_version())
-    report["distributions"] = {
-        name: metadata.version(name) for name in EXPECTED_DISTRIBUTIONS
-    }
+    for name, pinned in _DIRECT_PINS.items():
+        installed = metadata.version(name)
+        if Version(installed) != Version(pinned):
+            raise ValueError(f"{name}: installed {installed!r}, expected {pinned!r}")
     # The official base image declares its interpreter release; the Dockerfile's FROM pins that image.
     return validate_report(report, os.environ.get("PYTHON_VERSION", ""))
 

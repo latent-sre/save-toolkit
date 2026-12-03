@@ -24,6 +24,15 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Fleet frontmatter preserves indented `---` lines inside YAML descriptions and the fields
+  that follow them. Carrier text reports escape job identifiers that a legacy output encoding
+  cannot represent.
+- Software-engineer evaluations distinguish a complete pytest run from a partial selection
+  and check that a requested regression test catches the original report bug. The Go API
+  evaluation checks the agent's final test run and accepts reusable OpenAPI error responses.
+- The A2A sandbox checks transport dependencies against exact versions alongside its
+  framework dependencies. The graph test image can build its compression dependency on
+  the pinned Python release and removes the compiler before runtime.
 - Grafana panel captures reject incomplete PNGs. The Windows CI job exercises the native
   PowerShell wrappers and guard launchers. A failed Copilot command-preview render can be retried
   at the same path.

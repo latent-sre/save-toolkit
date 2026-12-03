@@ -230,7 +230,7 @@ def parse(text: str, source: str | Path, *, mode: Mode = "strict") -> ParsedFron
         _problem(problems, mode, source_name, None, "missing opening frontmatter marker")
         return ParsedFrontmatter({}, text, (), tuple(problems), {})
     try:
-        end = next(index for index in range(1, len(lines)) if lines[index].strip() == "---")
+        end = next(index for index in range(1, len(lines)) if lines[index].rstrip() == "---")
     except StopIteration:
         _problem(problems, mode, source_name, None, "missing closing frontmatter marker")
         return ParsedFrontmatter({}, text, (), tuple(problems), {})

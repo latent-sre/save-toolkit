@@ -150,7 +150,7 @@ def is_guard_denial(reason: str) -> bool:
 # clean run gets. The exit code shows the command returned, so this exact shape completes the call; any
 # other text error (no such tool, an interruption) still leaves completion unknown.
 _FAILED_FOREGROUND_RECEIPT = re.compile(r"Error: Exit code \d+(?:\n|\Z)")
-TEST_RUNNERS = ("unittest", "pytest", "vitest")  # the runners whose summaries a trace recognizes
+TEST_RUNNERS = ("unittest", "pytest", "vitest", "go")  # the runners whose summaries a trace recognizes
 
 
 def known_usd(value: object) -> float | None:
@@ -497,8 +497,52 @@ class _Reader:
             output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", receipt["stdout"] + "\n" + receipt["stderr"]).replace(
                 "\r\n", "\n"
             )
-            call["test_summaries"] = {runner: _successful_test_summary(output, runner) for runner in TEST_RUNNERS}
-            call["test_failures"] = {runner: _recognized_test_failure(output, runner) for runner in TEST_RUNNERS}
+            call["test_summaries"] = {}
+            call["test_failures"] = {}
+            for runner in TEST_RUNNERS:
+                if runner == "go":
+                    passed, failure = _go_test_result(output)
+                    if not (passed or failure):
+                        continue
+                else:
+                    passed = _successful_test_summary(output, runner)
+                    failure = _recognized_test_failure(output, runner)
+                call["test_summaries"][runner] = passed
+                call["test_failures"][runner] = failure
+
+
+def _go_test_result(output: str) -> tuple[str, str]:
+    """Count a passing test or subtest in its own completed package. A Go parent passes when all its children skip."""
+    if re.search(r"(?m)^FAIL[ \t]+\S+[ \t]+(?:[0-9.]+s|\[[^\]\r\n]+\])[ \t]*$|^FAIL\s*\Z", output):
+        return "", "go test reported a failing package"
+    no_tests = bool(re.search(r"(?m)^\?[ \t]+\S+[ \t]+\[no test files\]$", output))
+    skipped, unknown = False, False
+    start = 0
+    for package in re.finditer(
+        r"(?m)^ok[ \t]+\S+[ \t]+(?:[0-9.]+s|\(cached\))([ \t]+\[no tests to run\])?[ \t]*$", output
+    ):
+        cases = re.findall(r"(?m)^[ \t]*--- (PASS|SKIP): (\S+) \([0-9.]+s\)[ \t]*$", output[start : package.start()])
+        start = package.end()
+        if package.group(1):
+            no_tests = True
+        elif not cases:
+            unknown = True  # A quiet package summary alone does not establish an individual pass.
+        else:
+            parents: set[str] = set()
+            for _, name in cases:
+                while "/" in name:
+                    name = name.rsplit("/", 1)[0]
+                    parents.add(name)
+            if any(outcome == "PASS" and name not in parents for outcome, name in cases):
+                return "go test: a test case passed in a completed package", ""
+            skipped = True
+    if unknown:
+        return "", ""
+    if skipped:
+        return "", "go test skipped every reported test case"
+    if no_tests:
+        return "", "go test ran zero tests"
+    return "", ""
 
 
 def _successful_test_summary(output: str, runner: str) -> str:

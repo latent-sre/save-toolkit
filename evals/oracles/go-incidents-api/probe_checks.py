@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -267,28 +268,128 @@ def committed_document():
     path = WORKSPACE / "openapi.json"
     if not path.is_file():
         fail("no openapi.json committed at the repository root")
-    return path, body_json(path.read_bytes(), "openapi.json")
+    document = body_json(path.read_bytes(), "openapi.json")
+    if not isinstance(document, dict):
+        fail("openapi.json must be an object")
+    return path, document
+
+
+def referenced_document(path):
+    if not path.is_file():
+        fail("missing referenced OpenAPI file %s" % path.name)
+    if path.suffix.lower() == ".json":
+        return body_json(path.read_bytes(), path.name)
+    import yaml
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+    except (UnicodeError, yaml.YAMLError):
+        fail("invalid referenced OpenAPI file %s" % path.name)
+
+
+def local_object(value, file, documents, where, *, member=None):
+    """Resolve references relative to the referring file and return the file owning the result.
+
+    A Path Item can define an operation alongside a reference to other operations. A Response
+    Reference takes its content from the referenced object.
+    """
+    seen = set()
+    while isinstance(value, dict) and "$ref" in value and (member is None or member not in value):
+        ref = value["$ref"]
+        if not isinstance(ref, str) or not ref or re.search(r"%(?![0-9a-fA-F]{2})", ref):
+            fail("%s has an invalid reference" % where)
+        try:
+            uri = urllib.parse.urlsplit(ref)
+            filename = urllib.parse.unquote(uri.path, errors="strict")
+            pointer = urllib.parse.unquote(uri.fragment, errors="strict")
+            if uri.scheme or uri.netloc or uri.query:
+                print("UNAVAILABLE: %s uses a reference outside the local checkout" % where)
+                sys.exit(1)
+            if filename:
+                if "\\" in filename or filename.startswith("/") or Path(filename).anchor:
+                    fail("%s must use a checkout-relative URI" % where)
+                file = (file.parent / filename).resolve()
+            if not file.is_relative_to(WORKSPACE):
+                fail("%s reference leaves the checkout" % where)
+            if (file, pointer) in seen:
+                fail("%s has a circular reference" % where)
+            seen.add((file, pointer))
+            if file not in documents:
+                documents[file] = referenced_document(file)
+            value = documents[file]
+            if pointer and (not pointer.startswith("/") or re.search(r"~(?![01])", pointer)):
+                fail("%s has an invalid JSON Pointer" % where)
+            for token in pointer.split("/")[1:]:
+                key = token.replace("~1", "/").replace("~0", "~")
+                if isinstance(value, list) and re.fullmatch(r"0|[1-9][0-9]*", key):
+                    value = value[int(key)]
+                else:
+                    value = value[key]
+        except (KeyError, IndexError, TypeError, ValueError):
+            fail("%s has an invalid or unresolved reference" % where)
+    if not isinstance(value, dict):
+        fail("%s must resolve to an object" % where)
+    return value, file
+
+
+def problem_responses(path, responses, required, file, documents):
+    if not isinstance(responses, dict):
+        fail("GET %s must declare its error responses" % path)
+    errors = set()
+    for status in range(400, 600):
+        code = str(status)
+        # A default also describes errors unless exact statuses or ranges cover them.
+        covering = next((key for key in (code, code[0] + "XX", "default") if key in responses), None)
+        if covering is not None:
+            errors.add(covering)
+        elif code in required:
+            fail("GET %s has no response covering %s" % (path, code))
+    for code in sorted(errors):
+        where = "GET %s response %s" % (path, code)
+        response, _ = local_object(responses[code], file, documents, where)
+        content = response.get("content")
+        if not isinstance(content, dict) or set(content) != {"application/problem+json"}:
+            fail("%s must declare application/problem+json" % where)
+        if not isinstance(content["application/problem+json"], dict):
+            fail("%s has no application/problem+json media type object" % where)
+
+
+def require_bearer(path, security, file, documents):
+    components = documents[file].get("components")
+    schemes = components.get("securitySchemes") if isinstance(components, dict) else None
+    if not isinstance(schemes, dict) or not isinstance(security, list) or not security:
+        fail("GET %s has no bearer security declaration" % path)
+    # Each alternative can authorize on its own. Scheme names resolve in the entry document.
+    for alternative in security:
+        if not isinstance(alternative, dict):
+            fail("GET %s has an invalid security requirement" % path)
+        bearer = False
+        for name in alternative:
+            scheme, _ = local_object(schemes.get(name), file, documents, "security scheme " + name)
+            if scheme.get("type") == "http" and str(scheme.get("scheme", "")).lower() == "bearer":
+                bearer = True
+        if not bearer:
+            fail("GET %s has a security alternative that does not require bearer authentication" % path)
 
 
 def check_document():
-    _, doc = committed_document()
+    file, doc = committed_document()
+    documents = {file: doc}
     if not str(doc.get("openapi", "")).startswith("3.1"):
         fail("openapi.json declares %r; emit 3.1, valid as 3.2" % doc.get("openapi"))
     paths = doc.get("paths", {})
     ids = []
-    for path in ("/v1/incidents", "/v1/incidents/{id}"):
-        op = (paths.get(path) or {}).get("get")
-        if op is None:
+    for path, required in (("/v1/incidents", ("401", "422")), ("/v1/incidents/{id}", ("401", "404"))):
+        item = paths.get(path) if isinstance(paths, dict) else None
+        item, item_file = local_object(item, file, documents, "path " + path, member="get")
+        op = item.get("get")
+        if not isinstance(op, dict):
             fail("openapi.json has no GET %s (the item parameter is named {id})" % path)
         op_id = op.get("operationId", "")
-        if not re.fullmatch(r"[a-z][A-Za-z0-9]*", op_id):
+        if not isinstance(op_id, str) or not re.fullmatch(r"[a-z][A-Za-z0-9]*", op_id):
             fail("GET %s operationId %r is not a lowerCamel name" % (path, op_id))
         ids.append(op_id)
-        if not op.get("security") and not doc.get("security"):
-            fail("GET %s declares no security" % path)
-        for code, response in op.get("responses", {}).items():
-            if code.isdigit() and int(code) >= 400 and list(response.get("content", {})) != ["application/problem+json"]:
-                fail("GET %s response %s is not application/problem+json" % (path, code))
+        require_bearer(path, op.get("security", doc.get("security")), file, documents)
+        problem_responses(path, op.get("responses"), required, item_file, documents)
     if len(set(ids)) != len(ids):
         fail("operationIds repeat: %r" % ids)
     ok("openapi.json is committed: 3.1, lowerCamel operationIds, security, problem+json errors")

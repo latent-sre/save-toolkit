@@ -241,6 +241,8 @@ def _verification_command(command: str, runner: str, tool: str, workdir: str | N
     if not words:
         return False
     executable = re.split(r"[/\\]", words.pop(0))[-1].lower()
+    if runner == "go" and executable in {"go", "go.exe"}:
+        return words[:1] == ["test"] and [word for word in words[1:] if word not in {"-v", "-count=1"}] == ["./..."]
     if re.fullmatch(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", executable):
         while words and words[0] in {"-I", "-B"}:
             words.pop(0)

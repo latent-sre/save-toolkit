@@ -108,23 +108,21 @@ class StableReducerTests(unittest.TestCase):
         self.assertEqual(reduction.analyzer_ids, ANALYZER_IDS)
 
     def test_reducer_rejects_missing_duplicate_or_unknown_analyzers(self) -> None:
-        one = Finding("slo_analyzer", (), (), ())
-        duplicate = (one, one, Finding("deployment_analyzer", (), (), ()))
-        unknown = (
-            one,
-            Finding("deployment_analyzer", (), (), ()),
-            Finding("unexpected", (), (), ()),
-        )
-
-        for invalid in (duplicate, unknown):
-            with self.subTest(invalid=invalid):
-                with self.assertRaises(ValueError):
-                    stable_reduce_findings(invalid)
+        slo = Finding("slo_analyzer", (), (), ())
+        deployment = Finding("deployment_analyzer", (), (), ())
+        for reason, findings in (
+            ("missing", (slo, deployment)),
+            ("duplicate", (slo, slo, deployment)),
+            ("unknown", (slo, deployment, Finding("unexpected", (), (), ()))),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                stable_reduce_findings(findings)
 
 
 class GraphFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self) -> None:
-        self.requests = _requests_by_case()
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.requests = _requests_by_case()
 
     async def _run(self, case_id: str):
         with tempfile.TemporaryDirectory() as temporary:
@@ -211,6 +209,12 @@ class GraphFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_calls(result)["slo_analyzer"], 1)
         with self.assertRaises(FrozenInstanceError):
             result.status = "CHANGED"  # type: ignore[misc]
+        self.assertTrue(result.graph_has_cycle_with_exit)
+        self.assertEqual(result.graph_leaf_nodes, ("input_required", "synthesize"))
+        self.assertIn(("join", "reconcile"), result.graph_edges)
+        self.assertIn(("reconcile", "join"), result.graph_edges)
+        self.assertIn(("join", "synthesize"), result.graph_edges)
+        self.assertIn(("join", "input_required"), result.graph_edges)
 
     async def test_confirmed_regression_halts_without_reconciliation(self) -> None:
         result = await self._run("confirmed-regression-001")
@@ -255,21 +259,15 @@ class GraphFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_calls(result)["reconcile"], 1)
         self.assertEqual(_calls(result)["input_required"], 1)
 
-    async def test_checkpoint_resume_does_not_call_completed_analyzers_twice(self) -> None:
+    async def test_checkpoint_resumes_with_one_scoped_call_per_analyzer(self) -> None:
         result = await self._run("checkpoint-resume-001")
 
         self.assertEqual((result.status, result.recommendation), ("COMPLETED", "ADVANCE_CANARY"))
-        for analyzer_id in ANALYZER_IDS:
-            self.assertEqual(_calls(result)[analyzer_id], 1)
-        self.assertEqual(_calls(result)["ingest"], 1)
-        self.assertEqual(_calls(result)["join"], 1)
-        self.assertEqual(_calls(result)["synthesize"], 1)
-
-    async def test_analyzers_receive_only_candidate_and_evidence_data(self) -> None:
-        result = await self._run("checkpoint-resume-001")
         evidence_by_node = {node.node_id: node for node in result.node_evidence}
-
+        for node_id in ("ingest", "join", "synthesize"):
+            self.assertEqual(evidence_by_node[node_id].call_count, 1, node_id)
         for analyzer_id in ANALYZER_IDS:
+            self.assertEqual(evidence_by_node[analyzer_id].call_count, 1, analyzer_id)
             self.assertEqual(
                 evidence_by_node[analyzer_id].observed_input_fields,
                 (("candidate", "evidence", "kind"),),
@@ -341,19 +339,6 @@ class GraphFlowRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     task_id=bound.a2a_task_id,
                     context_id=bound.a2a_context_id,
                 )
-
-    async def test_result_reports_actual_graph_cycle_and_reachable_exits(self) -> None:
-        result = await self._run("mission-healthy-001")
-
-        self.assertTrue(result.graph_has_cycle_with_exit)
-        self.assertEqual(
-            result.graph_leaf_nodes,
-            ("input_required", "synthesize"),
-        )
-        self.assertIn(("join", "reconcile"), result.graph_edges)
-        self.assertIn(("reconcile", "join"), result.graph_edges)
-        self.assertIn(("join", "synthesize"), result.graph_edges)
-        self.assertIn(("join", "input_required"), result.graph_edges)
 
     def test_route_predicates_are_named_module_level_functions(self) -> None:
         predicates = (route_synthesize, route_reconcile, route_input_required)

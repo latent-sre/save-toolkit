@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 
 CONTAINER_ONLY = os.environ.get("GRAPH_SANDBOX_CONTAINER") == "1"
@@ -204,12 +204,11 @@ class TargetServiceContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(unavailable_health.status_code, 503)
 
     async def test_payments_real_projected_faults_are_reachable(self) -> None:
-        import time
-
         import httpx
 
+        from sandbox_services.checkout import _dependency_timeout
         from sandbox_services.common import ReceiptStore, ServiceConfig
-        from sandbox_services.payments import LATENCY_SECONDS, create_app
+        from sandbox_services.payments import create_app
 
         body = {"order_id": "order-faults", "amount_cents": 1299, "currency": "USD"}
         with tempfile.TemporaryDirectory() as temporary:
@@ -237,16 +236,16 @@ class TargetServiceContractTests(unittest.IsolatedAsyncioTestCase):
                     effect_fixture="latency",
                 )
             )
-            started = time.monotonic()
+            delay = AsyncMock()
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=latency_app), base_url="http://payments"
             ) as client:
-                latency = await client.post(
-                    "/v1/authorizations",
-                    headers=headers("payment-key-latency", case_id="payments-latency-001"),
-                    json=body,
-                )
-            elapsed = time.monotonic() - started
+                with patch("sandbox_services.payments.asyncio", sleep=delay):
+                    latency = await client.post(
+                        "/v1/authorizations",
+                        headers=headers("payment-key-latency", case_id="payments-latency-001"),
+                        json=body,
+                    )
 
             duplicate_app = create_app(
                 config=ServiceConfig.for_test(
@@ -266,7 +265,8 @@ class TargetServiceContractTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(http_error.status_code, 503)
             self.assertIsNone(http_store.get("payment-key-http"))
             self.assertEqual(latency.status_code, 200)
-            self.assertGreaterEqual(elapsed, LATENCY_SECONDS * 0.9)
+            delay.assert_awaited_once()
+            self.assertGreater(delay.await_args.args[0], _dependency_timeout())
             self.assertEqual(duplicate.status_code, 200)
             self.assertTrue(duplicate.json()["replayed"])
 
@@ -442,23 +442,21 @@ class CheckoutServiceContractTests(unittest.IsolatedAsyncioTestCase):
         from sandbox_services.common import ServiceConfig
 
         case_id = "checkout-ambiguous-after-commit-001"
-        target_calls: list[str] = []
+        issued_receipts: list[dict[str, object]] = []
 
         def target(effect_class: str):
             def handle(request: httpx.Request) -> httpx.Response:
-                target_calls.append(effect_class)
-                return httpx.Response(
-                    200,
-                    json={
-                        "receipt_version": "synthetic-receipt/v1",
-                        "effect_class": effect_class,
-                        "receipt_id": f"{effect_class}-receipt-lost",
-                        "idempotency_key": request.headers["Idempotency-Key"],
-                        "request_digest": "a" * 64,
-                        "status": "committed",
-                        "replayed": False,
-                    },
-                )
+                body = {
+                    "receipt_version": "synthetic-receipt/v1",
+                    "effect_class": effect_class,
+                    "receipt_id": f"{effect_class}-receipt-lost",
+                    "idempotency_key": request.headers["Idempotency-Key"],
+                    "request_digest": "a" * 64,
+                    "status": "committed",
+                    "replayed": False,
+                }
+                issued_receipts.append(body)
+                return httpx.Response(200, json=body)
 
             return handle
 
@@ -520,9 +518,15 @@ class CheckoutServiceContractTests(unittest.IsolatedAsyncioTestCase):
                 await inventory_client.aclose()
 
             self.assertEqual(receipt.status_code, 200)
-            self.assertEqual(receipt.json()["completion_class"], "COMPLETE")
-            self.assertTrue(replay.json()["replayed"])
-            self.assertEqual(target_calls, ["payment", "inventory"])
+            stored = receipt.json()
+            self.assertEqual(stored["completion_class"], "COMPLETE")
+            self.assertEqual(stored["order_id"], request_body["order_id"])
+            self.assertIs(stored["replayed"], False)
+            self.assertEqual([item["effect_class"] for item in issued_receipts], ["payment", "inventory"])
+            self.assertEqual(stored["payment_receipt"], issued_receipts[0])
+            self.assertEqual(stored["inventory_receipt"], issued_receipts[1])
+            self.assertEqual(replay.status_code, 200)
+            self.assertEqual(replay.json(), {**stored, "replayed": True})
 
     async def test_checkout_forwards_case_and_persists_success_across_restart(self) -> None:
         import httpx
@@ -608,10 +612,10 @@ class CheckoutServiceContractTests(unittest.IsolatedAsyncioTestCase):
             await payment_client.aclose()
             await inventory_client.aclose()
             self.assertEqual(first.status_code, 200)
-            self.assertTrue(replay.json()["replayed"])
-            self.assertEqual(
-                lookup.json()["authoritative_result_id"], first.json()["authoritative_result_id"]
-            )
+            self.assertEqual(lookup.status_code, 200)
+            self.assertEqual(lookup.json(), first.json())
+            self.assertEqual(replay.status_code, 200)
+            self.assertEqual(replay.json(), {**first.json(), "replayed": True})
             self.assertEqual(conflict.status_code, 409)
             self.assertEqual(observed, [(CASE_ID, request_headers["X-Request-ID"])] * 2)
 

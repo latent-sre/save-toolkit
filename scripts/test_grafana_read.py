@@ -958,10 +958,11 @@ def test_nonfinite_and_deep_json_return_safe_failure(payload):
     assert code == 2 and not result["ok"]
 
 
-@pytest.mark.parametrize("results", [{}, {"A": {}, "B": {"frames": []}}, {"A": {}}])
+@pytest.mark.parametrize("results", [{}, {"A": {"frames": []}, "B": {"frames": []}}, {"A": {}}])
 def test_incomplete_or_unexpected_query_results_fail(results):
     transport = Transport((200, {"uid": "metrics-1", "type": "prometheus"}), (200, {"results": results}))
-    assert invoke(QUERY, transport)[0] == 2
+    code, result, _ = invoke(QUERY, transport)
+    assert code == 2 and result["error"] == "query_failed"
 
 
 RULES = {"status": "success", "data": {"groups": [{"name": "checkout", "folderUid": "payments", "rules": []}]}}
@@ -989,11 +990,15 @@ def test_alerts_reject_grafana_fallback_from_unknown_folder_to_all_folders():
     assert code == 2 and result["error"] == "folder_mismatch"
 
 
-@pytest.mark.parametrize("payload", [{"status": "error", "error": "test-secret-token"}, {"status": "success", "data": {}},
-                                     {"status": "success", "data": {"groups": ["text"]}}])
-def test_alerts_rule_api_errors_cannot_be_reported_successfully(payload):
+@pytest.mark.parametrize("payload,error", [
+    ({"status": "error", "data": {"groups": []}, "error": "test-secret-token"}, "query_failed"),
+    ({"status": "success", "data": {}}, "query_failed"),
+    ({"status": "success", "data": {"groups": ["text"]}}, "invalid_response"),
+])
+def test_alerts_rule_api_errors_cannot_be_reported_successfully(payload, error):
     code, result, text = invoke(["alerts"], Transport((200, payload)))
-    assert code == 2 and not result["ok"] and "test-secret-token" not in text
+    assert code == 2 and not result["ok"] and result["error"] == error
+    assert "test-secret-token" not in text
 
 
 @pytest.mark.parametrize("args,payload", [

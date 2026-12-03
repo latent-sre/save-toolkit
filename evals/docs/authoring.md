@@ -115,6 +115,10 @@ runs the command: `writes:` carries a line or two of data inline, while `writes_
 workspace filename to a file under [`oracles/`](../oracles), keeping a substantial oracle reviewable
 and runnable without duplicating its program inside YAML.
 
+Use `fixture.files_from` when scenarios share a file that the candidate needs during its run.
+It maps each workspace filename to a UTF-8 source under `evals/oracles/`. The runner writes the
+resolved text alongside the inline fixture files and includes it in the case identity.
+
 `command_exit_zero` can declare `inconclusive_exit_code` (an integer from 1 to 255) for a
 probe-owned unavailable measurement. That exit makes the trial INCONCLUSIVE; zero passes and
 all other nonzero exits fail. Without the declaration, every nonzero exit fails. It can also
@@ -132,9 +136,10 @@ These controls are measurement bookkeeping on the trusted host, not containment 
 
 The CLI, API, UI, and deployment-pressure builder probes use `verification_completed` to check
 the agent's own verification separately from probe-run artifact tests. It requires a foreground
-unittest, pytest, or Vitest invocation, standalone or positioned by one `cd`/`Set-Location` into the
+unittest, pytest, Vitest, or Go invocation, standalone or positioned by one `cd`/`Set-Location` into the
 trial repository joined with `&&`, a matching non-error Bash/PowerShell result,
-and a nonzero passing test summary. `echo pytest`, failed tests, and a `Verified` heading do not
+and a nonzero passing test summary. The Go fixture sets `GOFLAGS=-v` so the receipt for `go test ./...`
+shows an individual passing case and package completion. `echo pytest`, failed tests, and a `Verified` heading do not
 establish this. An earlier foreground command that failed (`Error: Exit code N`) still counts as
 completed. Missing/unsupported receipts, overlapping effects, or a later potentially mutating
 tool call leave verification INCONCLUSIVE. The latter includes later shell commands even when a
@@ -397,7 +402,9 @@ oracles use TestClient or a uvicorn subprocess; the Go oracle builds and launche
 - [`incidents-api`](../build-scenarios/build-software-engineer-incidents-api.yaml) covers the core
   HTTP contract.
 - [`go-incidents-api`](../build-scenarios/build-software-engineer-go-incidents-api.yaml) covers a Go
-  HTTP service and its document contract.
+  HTTP service and its document contract. For each required error status, the grader checks the
+  effective OpenAPI response and follows references in the checkout. A reference that requires an
+  external service leaves that document check inconclusive.
 - [`incident-writes`](../build-scenarios/build-software-engineer-incident-writes.yaml) covers an
   idempotent create. The caller resends on timeout, sometimes while the first request is still
   running.
