@@ -45,7 +45,17 @@ repository's build and deployment manifests before introducing any new runtime o
 
 ## Verify before handing off
 
-Run the repository's typecheck, lint, component tests, and production build. Cover affected workflows
-in light and dark mode at desktop and 320 px width (checking navigation, reload, focus, console CSP/style
-errors, and `axe-core` accessibility via repo browser tests or Playwright MCP without installing new
-browser packages). Verify production serving headers/fallback with [Serving](./references/serving.md).
+Choose checks by the behavior that could break and where it is used. Run repository-required
+checks at their normal checkpoint and reuse passing results while their inputs still match.
+
+- For a local control change, exercise the rendered control. For a Retry label, find the button
+  by its expected accessible name, activate it and verify the retry.
+- For shared components, focus styles or theme tokens, exercise representative affected workflows
+  in light and dark mode at desktop and 320 px. Check keyboard focus and run `axe-core` using
+  existing browser tests or Playwright MCP without installing new browser packages.
+- For routing, bundling, nginx or runtime configuration, build for production and serve through
+  the actual server configuration. Exercise the affected direct-link reload, fallback, headers
+  or startup path and check for console CSP or style errors. See [Serving](./references/serving.md).
+
+For a new app, run its typecheck, lint, component tests and production build, then exercise its
+user workflows end to end across the accessibility and serving checks above.

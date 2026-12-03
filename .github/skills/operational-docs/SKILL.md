@@ -25,7 +25,7 @@ and only knowledge closeout requires checkout binding and artifact dispositions.
 | Retrospective for a resolved incident | [Postmortem method](#postmortem-method) | [Postmortem template](./assets/postmortem-template.md) |
 | Service/alert KB correction or knowledge closeout (resolved incident, drill, audit, approved change) | [Knowledge closeout](./references/knowledge-closeout.md) | [Service card](./assets/service-card-template.md), [alert card](./assets/alert-card-template.md), [index](./assets/knowledge-index-template.md) |
 | Owner, paging, or dependency lookup from existing records | [Ownership and dependency lookup](#ownership-and-dependency-lookup) | Existing service/alert cards and index |
-| Import a supplied Confluence runbook | [Runbook method](#runbook-method) + [Confluence import](./references/confluence-import.md) | [Offline converter](./scripts/confluence_to_runbook.py) |
+| Import a supplied Confluence runbook | For a raw HTML or JSON export, an authorized human or `software-engineer` runs the [offline converter](./scripts/confluence_to_runbook.py). A converted draft goes directly to `scribe` for editing with the conversion-loss report. | [Confluence import](./references/confluence-import.md) and [runbook method](#runbook-method) |
 
 ## Evidence and authority
 
@@ -50,9 +50,12 @@ decisions use `incident-investigation`, and reporting a pager route grants no au
   documented knowledge index and component-card paths, or fallback `operations/index.md` and
   `operations/services/<app>.md` relative to the knowledge-repository root. Report requested fields
   as `[sourced]` with path, `last_reviewed`, and `evidence_status`.
-- For "what depends on X", search every component card's dependency table for X as outbound. Name
-  the cards searched and any disagreement with X's inbound rows; a missing reverse row makes the
-  dependency `[unverified]`, not absent.
+- For "what depends on X", search every component card's outbound dependency table and name the
+  cards searched. Cite a declared dependency as `[sourced]` even when X lacks the reverse row.
+  Report the missing row as a gap in the inventory. If records explicitly disagree (for example,
+  active versus retired), cite both records and their dates where available, and leave current
+  status `[unverified]` pending reconciliation. Even agreeing records describe the documented
+  dependency. Claims about live traffic or impact need runtime evidence.
 - When records are missing, name the inspected roots and expected path; do not claim absence
   outside that scope or infer an owner from code paths, commit authors, or alert labels.
 
