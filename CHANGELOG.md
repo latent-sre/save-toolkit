@@ -39,6 +39,10 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 - The software engineer raises material design trade-offs before implementation and owns
   reversible decisions within the task. The contributor guide asks for a representative case
   when instructions change behavior, and the fleet guide routes recurring agent mistakes to agent-authoring.
+- Cloud Run rollback guidance restores recorded routes. CI and frontend checks follow the failure
+  or affected behavior, and reviewers weigh repeated test setup against the failures it catches.
+  Reliability and documentation skills clarify who writes assessments, who converts raw Confluence
+  exports, and what dependency records establish.
 - Retire two superseded campaign plans. The roadmap records reopening conditions and the operator
   guides retain host and task-selection requirements.
 - The PR template points to the contributor checks. The eval guides use current suite selections

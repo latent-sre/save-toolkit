@@ -11,10 +11,13 @@ argument-hint: "[recurring task or workflow, baseline window, effort and outcome
 
 # Toil reduction
 
-Reduce recurring operational burden without shifting hidden maintenance or failure risk onto
-another team. Analysis stays under caller authority (`production-change-gate` owns live execution;
-`software-engineer` or the owning team implements; durable docs go to `scribe`; repository
-manifests and service docs define stack and ownership facts).
+Reduce recurring work without transferring its maintenance burden or failure risk to another team.
+Use repository manifests and service docs for stack and ownership facts.
+`reliability-engineer` can write a requested Markdown reliability or
+toil assessment or design at the caller's designated document path. Otherwise return it in
+conversation. Route operational runbooks, postmortems and knowledge records to `scribe`.
+`software-engineer` or the owning team implements the design. Use `production-change-gate` to
+prepare live changes for execution by the human release owner or protected automation.
 
 ## Entry mode: evidence vs. interview
 
