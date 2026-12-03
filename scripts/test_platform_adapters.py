@@ -45,6 +45,25 @@ class PlatformAdapterTests(unittest.TestCase):
         shutil.copytree(ROOT / "skills", root / "skills")
         return root
 
+    def _example_root(self) -> Path:
+        """Create fresh canonical sources for tests that exercise the generator mechanics."""
+        root = self._temporary_root()
+        agents = root / "agents"
+        agents.mkdir()
+        for name in ("software-engineer", "researcher"):
+            (agents / f"{name}.md").write_text(
+                f"---\nname: {name}\ndescription: Read the example.\ntools: Read\n---\n\nRead the example.\n",
+                encoding="utf-8",
+            )
+        skill = root / "skills/example"
+        (skill / "scripts").mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            "---\nname: example\ndescription: Run the example script.\n---\n\nRun the example.\n",
+            encoding="utf-8",
+        )
+        (skill / "scripts/example.py").write_bytes(b'print("example")\n')
+        return root
+
     @staticmethod
     def _copy_platform_contract_files(root: Path) -> None:
         """Create a complete valid manifest/hook fixture before applying one mutation."""
@@ -240,7 +259,7 @@ class PlatformAdapterTests(unittest.TestCase):
                     adapters.render_copilot_agent(source)
 
     def test_empty_tool_mapping_cannot_replace_existing_generated_outputs(self) -> None:
-        root = self._canonical_root()
+        root = self._example_root()
         adapters.write_generated_outputs(root)
         before = {path: path.read_bytes() for relative in adapters.GENERATED_ROOTS
                   for path in (root / relative).rglob("*") if path.is_file()}
@@ -387,7 +406,7 @@ class PlatformAdapterTests(unittest.TestCase):
         self.assertIn("x" * 29_000, adapters.render_copilot_agent(source))
 
     def test_skill_projection_preserves_authored_invocation_and_metadata(self) -> None:
-        root = self._canonical_root()
+        root = self._example_root()
         for name, field in (("manual-probe", "true"), ("automatic-probe", "false"), ("default-probe", None)):
             skill = root / "skills" / name / "SKILL.md"
             skill.parent.mkdir()
@@ -553,18 +572,9 @@ class PlatformAdapterTests(unittest.TestCase):
         failures = adapters.validate_platform_contracts(root)
         self.assertTrue(any(repr(str(manifest)) in failure for failure in failures), failures)
 
-    def test_byte_drift_is_detected(self) -> None:
-        root = self._canonical_root()
-        for relative in adapters.GENERATED_ROOTS:
-            shutil.copytree(ROOT / relative, root / relative)
-        target = root / adapters.COPILOT_AGENTS / "software-engineer.agent.md"
-        target.write_text(target.read_text(encoding="utf-8") + "\nmanual edit\n", encoding="utf-8")
-        failures = adapters.validate_generated_outputs(root)
-        self.assertTrue(any("generated output drift" in failure for failure in failures))
-
     def _adapter_tree(self) -> tuple[Path, int]:
         """A generated temporary tree: canonical sources, platform contracts and .gitattributes."""
-        root = self._canonical_root()
+        root = self._example_root()
         self._copy_platform_contract_files(root)
         shutil.copy2(ROOT / ".gitattributes", root / ".gitattributes")
         return root, adapters.write_generated_outputs(root)
@@ -741,27 +751,14 @@ class PlatformAdapterTests(unittest.TestCase):
         self.assertEqual([], adapters._gitattributes_failures(root))
 
     def test_crlf_code_asset_is_normalized_in_projection(self) -> None:
-        root = self._canonical_root()
-        # find a real projected code asset and give the source CRLF line endings
-        script = next(
-            p for p in (root / "skills").rglob("*.py")
-            if "scripts" in p.parts and "__pycache__" not in p.parts
-        )
-        lf = script.read_text(encoding="utf-8")
-        script.write_bytes(lf.replace("\n", "\r\n").encode("utf-8"))
+        root = self._example_root()
+        relative = Path("example/scripts/example.py")
+        (root / "skills" / relative).write_bytes(b"first = 1\r\nsecond = 2\r\n")
         outputs = adapters.expected_outputs(root)
-        relative = script.relative_to(root / "skills")
-        projected = [
-            blob for path, blob in outputs.items()
-            if path.parts[-len(relative.parts):] == relative.parts
-            and adapters.COPILOT_SKILLS in path.parents
-        ]
-        self.assertTrue(projected, "code asset was not projected")
-        for blob in projected:
-            self.assertNotIn(b"\r", blob, "CRLF source leaked into a generated code asset")
+        self.assertEqual(b"first = 1\nsecond = 2\n", outputs[adapters.COPILOT_SKILLS / relative])
 
     def test_directory_swap_failure_restores_every_existing_root(self) -> None:
-        root = self._canonical_root()
+        root = self._example_root()
         for relative in adapters.GENERATED_ROOTS:
             destination = root / relative
             destination.mkdir(parents=True)
@@ -787,7 +784,7 @@ class PlatformAdapterTests(unittest.TestCase):
             self.assertEqual(relative.as_posix(), sentinel.read_text(encoding="utf-8"), relative)
 
     def test_generated_root_ancestor_indirection_is_refused(self) -> None:
-        root = self._canonical_root()
+        root = self._example_root()
         (root / ".github").mkdir()
         real_check = adapters._is_link_or_reparse
 

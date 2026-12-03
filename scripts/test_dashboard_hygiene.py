@@ -10,12 +10,15 @@ field changed (must fire, and fire that rule specifically).
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from testkit import load_path
@@ -24,6 +27,30 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "skills" / "grafana" / "scripts" / "dashboard_hygiene.py"
 
 hygiene = load_path(MODULE, "dashboard_hygiene")
+
+
+@contextmanager
+def dashboard_input(content: str | None) -> Iterator[Path]:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "d.json"
+        if content is not None:
+            path.write_text(content, encoding="utf-8")
+        yield path
+
+
+def invoke_cli(content: str | None, *options: str) -> tuple[int, str, str]:
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with dashboard_input(content) as path, redirect_stdout(stdout), redirect_stderr(stderr):
+        code = hygiene.main([str(path), *options])
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
+def isolated_cli(content: str, *options: str) -> subprocess.CompletedProcess[str]:
+    with dashboard_input(content) as path:
+        return subprocess.run(
+            [sys.executable, "-I", "-S", str(MODULE), str(path), *options],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
 
 
 def clean_model() -> dict:
@@ -297,6 +324,43 @@ class StructureTest(unittest.TestCase):
                 self.assertEqual(clean_model(), spec)
                 self.assertEqual(expected_path, path)
 
+    def test_malformed_shapes_report_the_field_and_required_type(self) -> None:
+        cases = [(value, "$", "an object") for value in (None, ["panels"], [])]
+        for key, discriminator in (("spec", {"apiVersion": "dashboard.grafana.app/v1"}),
+                                   ("dashboard", {"meta": {}})):
+            for value in (None, [], "not an object"):
+                cases.append(({**discriminator, key: value}, f"$.{key}", "an object"))
+            cases.append(({**discriminator, key: {"panels": [None]}}, f"$.{key}.panels[0]", "an object"))
+        for path, value, required in (
+            (("panels",), {}, "an array"),
+            (("panels",), "not an array", "an array"),
+            (("panels", 0), None, "an object"),
+            (("panels", 0), [], "an object"),
+            (("panels", 0, "type"), [], "a string"),
+            (("panels", 0, "title"), 12, "a string"),
+            (("panels", 0, "description"), {}, "a string"),
+            (("panels", 0, "fieldConfig"), [], "an object"),
+            (("panels", 0, "fieldConfig", "defaults"), [], "an object"),
+            (("panels", 0, "targets"), {}, "an array"),
+            (("panels", 0, "targets", 0), None, "an object"),
+            (("panels", 0, "targets", 0), "not an object", "an object"),
+            (("templating",), [], "an object"),
+            (("templating", "list"), {}, "an array"),
+            (("templating", "list", 0), None, "an object"),
+            (("templating", "list", 1, "allValue"), 12, "a string"),
+        ):
+            location = "$" + "".join(f"[{key}]" if isinstance(key, int) else "." + key for key in path)
+            cases.append((clean_model_with(path, value), location, required))
+        for children, location, required in (({}, "$.panels[0].panels", "an array"),
+                                             ([None], "$.panels[0].panels[0]", "an object")):
+            cases.append(({"panels": [{"type": "row", "panels": children}], "tags": ["ok"]}, location, required))
+        for model, location, required in cases:
+            with self.subTest(model=model, location=location):
+                with self.assertRaises(hygiene.InputShapeError) as error:
+                    spec, root_path = hygiene.locate_spec(model)
+                    hygiene.validate_shape(spec, root_path)
+                self.assertEqual(f"{location} must be {required}", str(error.exception))
+
 
 class PromqlAnalysisTest(unittest.TestCase):
     def _inspect(self, expression):
@@ -347,21 +411,11 @@ class PromqlAnalysisTest(unittest.TestCase):
 class JsonReportTest(unittest.TestCase):
     """The CLI produces one complete report, including refusals, for machine consumers."""
 
-    def _check(self, content: str | None, *options: str) -> subprocess.CompletedProcess[str]:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "d.json"
-            if content is not None:
-                path.write_text(content, encoding="utf-8")
-            return subprocess.run(
-                [sys.executable, "-I", "-S", str(MODULE), str(path), *options],
-                capture_output=True, text=True, encoding="utf-8", check=False,
-            )
-
     def _report(self, content: str | None, exit_code: int, *options: str) -> dict:
-        result = self._check(content, "--format", "json", *options)
-        self.assertEqual(exit_code, result.returncode, result.stderr)
-        self.assertEqual("", result.stderr)
-        report = json.loads(result.stdout)
+        code, stdout, stderr = invoke_cli(content, "--format", "json", *options)
+        self.assertEqual(exit_code, code, stderr)
+        self.assertEqual("", stderr)
+        report = json.loads(stdout)
         self.assertEqual("static_hygiene_only", report["coverage"])
         return report
 
@@ -409,7 +463,11 @@ class JsonReportTest(unittest.TestCase):
 
     def test_stdlib_only_cli_reports_clean_text_heuristic_without_gaps(self) -> None:
         model = clean_model_with(("panels", 0, "targets", 0, "expr"), "up")
-        report = self._report(json.dumps(model), 0)
+        result = isolated_cli(json.dumps(model), "--format", "json")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("", result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual("static_hygiene_only", report["coverage"])
         self.assertEqual([], report["findings"])
         self.assertEqual([{"location": "Is checkout error ratio breaching target? [A]",
                            "mode": "text_heuristic", "gaps": []}],
@@ -476,11 +534,11 @@ class JsonReportTest(unittest.TestCase):
         model["title"] = 'Health \u2192 "checkout"\n\U0001f680'
         model["panels"][0]["title"] = 'Panel \u2192 "errors"\n\U0001f680'
         model["panels"][0].pop("description")
-        result = self._check(json.dumps(model), "--format", "json")
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("", result.stderr)
-        self.assertTrue(result.stdout.isascii())
-        report = json.loads(result.stdout)
+        code, stdout, stderr = invoke_cli(json.dumps(model), "--format", "json")
+        self.assertEqual(0, code, stderr)
+        self.assertEqual("", stderr)
+        self.assertTrue(stdout.isascii())
+        report = json.loads(stdout)
         self.assertEqual(model["title"], report["title"])
         self.assertEqual(model["panels"][0]["title"], report["findings"][0]["where"])
 
@@ -494,32 +552,18 @@ class JsonReportTest(unittest.TestCase):
         )
         for options in ((), ("--format", "text")):
             with self.subTest(options=options):
-                result = self._check(json.dumps(model), *options)
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual("", result.stderr)
-                self.assertEqual(expected, result.stdout)
-        quiet = self._check(json.dumps(model), "--format", "text", "--quiet")
-        self.assertEqual(expected.splitlines()[-1] + "\n", quiet.stdout)
+                self.assertEqual((0, expected, ""), invoke_cli(json.dumps(model), *options))
+        self.assertEqual((0, expected.splitlines()[-1] + "\n", ""),
+                         invoke_cli(json.dumps(model), "--format", "text", "--quiet"))
 
 
 class ExitCodeTest(unittest.TestCase):
     """CI contract: 0 no review findings, 1 review required, 2 uncheckable."""
 
-    def _process(self, path: Path) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([sys.executable, "-I", "-S", str(MODULE), str(path), "--quiet"],
-                              capture_output=True, text=True, encoding="utf-8", check=False)
-
-    def _check(self, text: str) -> subprocess.CompletedProcess[str]:
-        """Run the checker on `text` saved as a dashboard file."""
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "d.json"
-            path.write_text(text, encoding="utf-8")
-            return self._process(path)
-
     def _run(self, model) -> int:
-        result = self._check(json.dumps(model))
-        self.assertNotIn("Traceback", result.stderr)
-        return result.returncode
+        code, _, stderr = invoke_cli(json.dumps(model), "--quiet")
+        self.assertNotIn("Traceback", stderr)
+        return code
 
     def test_clean_exits_zero(self) -> None:
         self.assertEqual(0, self._run(clean_model()))
@@ -527,7 +571,10 @@ class ExitCodeTest(unittest.TestCase):
     def test_review_required_exits_one(self) -> None:
         model = clean_model()
         model["panels"][0]["targets"] = []
-        self.assertEqual(1, self._run(model))
+        result = isolated_cli(json.dumps(model), "--quiet")
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertEqual("", result.stderr)
+        self.assertIn("1 review-required", result.stdout)
 
     def test_v2_dashboard_is_refused_not_silently_passed(self) -> None:
         # The dangerous failure: reporting "0 violations" for a model whose panels were never read.
@@ -537,15 +584,15 @@ class ExitCodeTest(unittest.TestCase):
         self.assertEqual(2, self._run({"title": "nope"}))
 
     def test_unreadable_file_exits_two(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            missing = Path(tmp) / "absent.json"
-            result = self._process(missing)
-        self.assertEqual(2, result.returncode)
-        self.assertNotIn("Traceback", result.stderr)
+        code, stdout, stderr = invoke_cli(None, "--quiet")
+        self.assertEqual(2, code)
+        self.assertEqual("", stdout)
+        self.assertIn("cannot check", stderr)
+        self.assertNotIn("Traceback", stderr)
 
     def test_input_too_deep_to_decode_exits_two_not_one(self) -> None:
         # The JSON decoder overflows the stack; a crash would exit 1, which reads as "violations".
-        result = self._check('{"panels":' + "[" * 100_000 + "]" * 100_000 + "}")
+        result = isolated_cli('{"panels":' + "[" * 100_000 + "]" * 100_000 + "}", "--quiet")
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertIn("cannot check", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
@@ -554,8 +601,8 @@ class ExitCodeTest(unittest.TestCase):
         # A decoder that accepts deep JSON leaves the row walk to overflow instead; same contract.
         # 1,500 rows decode on Python 3.13 and 3.14 and overflow the walk at the default limit.
         rows = 1_500
-        result = self._check('{"tags":["t"],"panels":[' + '{"type":"row","panels":[' * rows
-                             + '{"type":"timeseries","title":"t"}' + "]}" * rows + "]}")
+        result = isolated_cli('{"tags":["t"],"panels":[' + '{"type":"row","panels":[' * rows
+                              + '{"type":"timeseries","title":"t"}' + "]}" * rows + "]}", "--quiet")
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertIn("cannot check", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
@@ -575,44 +622,14 @@ class ExitCodeTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("Checkout → Health".encode(), result.stdout)
 
-    def test_malformed_shapes_exit_two_with_a_concise_location(self) -> None:
-        cases = [(None, "$"), (["panels"], "$"), ([], "$")]
-        for key, discriminator in (("spec", {"apiVersion": "dashboard.grafana.app/v1"}),
-                                   ("dashboard", {"meta": {}})):
-            for value in (None, [], "not an object"):
-                cases.append(({**discriminator, key: value}, "$." + key))
-            cases.append(({**discriminator, key: {"panels": [None]}}, f"$.{key}.panels[0]"))
-        for path, value in (
-            (("panels",), {}),
-            (("panels",), "not an array"),
-            (("panels", 0), None),
-            (("panels", 0), []),
-            (("panels", 0, "type"), []),
-            (("panels", 0, "title"), 12),
-            (("panels", 0, "description"), {}),
-            (("panels", 0, "fieldConfig"), []),
-            (("panels", 0, "fieldConfig", "defaults"), []),
-            (("panels", 0, "targets"), {}),
-            (("panels", 0, "targets", 0), None),
-            (("panels", 0, "targets", 0), "not an object"),
-            (("templating",), []),
-            (("templating", "list"), {}),
-            (("templating", "list", 0), None),
-            (("templating", "list", 1, "allValue"), 12),
-        ):
-            location = "$" + "".join(f"[{key}]" if isinstance(key, int) else "." + key for key in path)
-            cases.append((clean_model_with(path, value), location))
-        for children, location in (({}, "$.panels[0].panels"),
-                                   ([None], "$.panels[0].panels[0]")):
-            cases.append(({"panels": [{"type": "row", "panels": children}], "tags": ["ok"]}, location))
-        for model, location in cases:
-            with self.subTest(model=model, location=location):
-                result = self._check(json.dumps(model))
-                self.assertEqual(2, result.returncode, result.stderr)
-                self.assertIn("cannot check", result.stderr)
-                self.assertIn(location, result.stderr)
-                self.assertEqual(1, len(result.stderr.splitlines()), result.stderr)
-                self.assertEqual("", result.stdout)
+    def test_malformed_shape_exits_two_and_reports_one_stderr_line(self) -> None:
+        content = json.dumps({"meta": {}, "dashboard": {"panels": [None]}})
+        result = isolated_cli(content, "--quiet")
+        self.assertEqual(2, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertEqual(1, len(result.stderr.splitlines()))
+        self.assertIn("cannot check", result.stderr)
+        self.assertTrue(result.stderr.rstrip().endswith(": $.dashboard.panels[0] must be an object"), result.stderr)
 
     def test_optional_null_fields_distinguish_advisories_from_review(self) -> None:
         for path, expected in (

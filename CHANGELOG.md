@@ -30,6 +30,9 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 - Frontend evaluations build the production app and check visible status text. Four scenarios
   run the evaluator's copy of the candidate test suite once. The eval catalog includes the
   offline carrier tests.
+- The word-frequency CLI and incidents API evaluations use one suite run to check both overall
+  success and a passing feature test. The incidents API's separate OpenAPI check still exercises
+  the suite against current and stale documents.
 - The A2A worker reports readiness after constructing its analysis graph. Graph sandbox tests
   check the run start, authoritative ledger receipt, and matching event independently.
 - Update the agent-authoring guide for different task shapes, delegated instruction delivery,

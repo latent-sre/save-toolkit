@@ -415,9 +415,9 @@ SETTINGS_TEXT = "# comment\r\nGRAFANA_URL=https://monitor.example/grafana\r\nGRA
 
 
 @pytest.fixture(autouse=True)
-def no_settings_file(monkeypatch, tmp_path):
+def no_settings_file(monkeypatch):
     """Never read the developer's real per-user settings file."""
-    monkeypatch.setattr(reader, "_settings_file", lambda: tmp_path / "absent.env")
+    monkeypatch.setattr(reader, "_settings_file", lambda: None)
 
 
 def use_settings(monkeypatch, tmp_path, content):
@@ -910,8 +910,9 @@ def test_loki_has_explicit_log_limit():
     assert json.loads(transport.requests[2].data)["queries"][0]["maxLines"] == 500
 
 
-@pytest.mark.parametrize("result", [{"error": "test-secret-token"}, {"status": 500}, {"status": "403"}])
-def test_query_result_errors_cannot_be_reported_successfully(result):
+@pytest.mark.parametrize("error_marker", [{"error": "test-secret-token"}, {"status": 500}, {"status": "403"}])
+def test_query_result_errors_cannot_be_reported_successfully(error_marker):
+    result = {"frames": [], **error_marker}
     transport = Transport((200, {"uid": "metrics-1", "type": "prometheus"}), (200, {"results": {"A": result}}))
     code, response, text = invoke(QUERY, transport)
     assert code == 2 and response["error"] == "query_failed"
@@ -1254,7 +1255,8 @@ def test_unreadable_settings_path_fails_closed(monkeypatch, tmp_path):
     assert code == 2 and result["error"] == "invalid_settings_file"
 
 
-def test_missing_settings_file_keeps_environment_errors():
+def test_missing_settings_file_keeps_environment_errors(monkeypatch, tmp_path):
+    monkeypatch.setattr(reader, "_settings_file", lambda: tmp_path / "absent.env")
     code, result, _ = invoke(["dashboard", "--uid", "board"], Transport(), {})
     assert code == 2 and result["error"] == "invalid_organization_configuration"
 

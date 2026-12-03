@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -638,19 +639,22 @@ class RunnerGraphIntegrationTests(unittest.TestCase):
             ("runtime", "runtime contract"),
             ("receipts", "receipt evidence"),
         )
+        trusted_root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        trusted_config, state, *_ = self.prepare_unknown_snapshot(
+            trusted_root, "semantic-drift-001"
+        )
+        self.validate_unknown_bundle(trusted_config, state)
+        snapshot_name = f"{trusted_config.run_id}-unknown"
         for artifact, diagnostic in drift_cases:
             with self.subTest(artifact=artifact), tempfile.TemporaryDirectory() as temp_dir:
-                root = Path(temp_dir)
-                config, state, *_ = self.prepare_unknown_snapshot(
-                    root,
-                    f"semantic-{artifact}-drift-001",
-                )
-                self.validate_unknown_bundle(config, state)
-                unknown_dir = config.evidence_dir / f"{config.run_id}-unknown"
+                # Compare each edited export against the same trusted durable history.
+                config = replace(trusted_config, evidence_dir=Path(temp_dir))
+                unknown_dir = config.evidence_dir / snapshot_name
+                shutil.copytree(trusted_config.evidence_dir / snapshot_name, unknown_dir)
                 exporter = EvidenceExporter(
                     config.evidence_dir,
                     config.run_id,
-                    directory_name=f"{config.run_id}-unknown",
+                    directory_name=snapshot_name,
                 )
                 if artifact == "events":
                     events = [
