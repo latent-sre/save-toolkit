@@ -7,6 +7,7 @@ Find the relevant checks here, then use the existing runner for that kind of wor
 | Structural checks | Fleet wiring, assets, links, and generated adapters are well formed | `python scripts/gate_a.py` |
 | Offline tests | Behavior of the shipped scripts and carrier grader | [Run the shipped-code tests](#find-and-run-checks) |
 | Carrier receipt checks | Whether the original job remained unique and the agent received its authoritative carrier record | [Run the offline example](examples/carrier/README.md) |
+| Work samples | Can the fleet repair a worker, extend a previous agent's CLI, and find current team records? | [Prepare, run and compare the pilot](work_samples/README.md) |
 | Native evals | Agent behavior on explicit scenarios and a particular model/host | `python evals/build_probe.py` |
 | Benchmark campaigns | Results under each adapter's admitted case and execution profile | [Campaign guides](docs/running.md#run-it) |
 

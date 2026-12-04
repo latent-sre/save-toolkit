@@ -1,0 +1,2 @@
+[worker]
+max_in_flight = 2
