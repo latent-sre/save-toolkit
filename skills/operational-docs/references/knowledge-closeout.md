@@ -12,8 +12,9 @@ a reviewable repository change or a tracked, owned handoff. Use the
    and requested documentation roots under the repository's documented operations/docs tree or the
    fallback roots (`operations/index.md`, `operations/services/<component>.md`,
    `operations/alerts/<alert>.md`, `runbooks/<runbook>.md`,
-   `postmortems/<yyyy-mm-dd>-<incident>.md`) — never `agents/`, `skills/`, `hooks/`, `.github/`,
-   `.claude/`, or a fleet guide (outside roots are `blocked`, and reject absolute paths, `..`, or
+   `postmortems/<yyyy-mm-dd>-<incident>.md`) — never `agents/`, `skills/`, `commands/`, `hooks/`,
+   `.git/`, `.gitattributes`, `.github/`, `.claude/`, `.claude-plugin/`, `.mcp.json`, `.codex/`, or
+   a fleet guide (outside roots are `blocked`, and reject absolute paths, `..`, or
    URLs as write targets).
 
    Before reporting `prepared`, require a caller-supplied `[verified]` checkout binding confirming

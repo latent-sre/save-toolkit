@@ -10,10 +10,11 @@ import argparse
 import json
 import os
 import re
+import runpy
 import shutil
 import stat
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from contextlib import suppress
 from pathlib import Path, PureWindowsPath
 from typing import Any
@@ -57,6 +58,7 @@ GITATTRIBUTES_REQUIRED_EOL = (
     "*.toml", "*.patch",
 )
 GUARDED_AGENTS = {"sre-assistant", "principal-engineer"}
+INERT_PLUGIN_AGENT_KEYS = frozenset({"hooks", "mcpServers", "permissionMode", "initialPrompt"})
 COPILOT_AGENT_PROMPT_MAX_CHARS = 30_000
 # Owner's working budget for this expanded investigator; the provider ceiling remains above.
 SRE_AGENT_PROMPT_MAX_CHARS = 25_000
@@ -99,13 +101,13 @@ COPILOT_MCP_TOOL_MAP = {
 # tool references from the same canonical capabilities; removing a source grant
 # must remove the native equivalent as well. No arbitrary page code or dialogs.
 COPILOT_NATIVE_BROWSER_MAP = {
-    "mcp__microsoft_playwright_mcp__browser_snapshot": ("readPage",),
-    "mcp__microsoft_playwright_mcp__browser_take_screenshot": ("screenshotPage",),
-    "mcp__microsoft_playwright_mcp__browser_navigate": ("openBrowserPage", "navigatePage"),
-    "mcp__microsoft_playwright_mcp__browser_click": ("clickElement",),
-    "mcp__microsoft_playwright_mcp__browser_hover": ("hoverElement",),
-    "mcp__microsoft_playwright_mcp__browser_type": ("typeInPage",),
-    "mcp__microsoft_playwright_mcp__browser_press_key": ("typeInPage",),
+    "mcp__microsoft_playwright_mcp__browser_snapshot": ("browser/readPage",),
+    "mcp__microsoft_playwright_mcp__browser_take_screenshot": ("browser/screenshotPage",),
+    "mcp__microsoft_playwright_mcp__browser_navigate": ("browser/openBrowserPage", "browser/navigatePage"),
+    "mcp__microsoft_playwright_mcp__browser_click": ("browser/clickElement",),
+    "mcp__microsoft_playwright_mcp__browser_hover": ("browser/hoverElement",),
+    "mcp__microsoft_playwright_mcp__browser_type": ("browser/typeInPage",),
+    "mcp__microsoft_playwright_mcp__browser_press_key": ("browser/typeInPage",),
 }
 
 # Matched by shape, not exact bytes: a two-line wrapped variant once slipped past an exact match.
@@ -154,18 +156,29 @@ def _description(fields: Mapping[str, object], source: Path) -> str:
     return description.strip()
 
 
-def render_copilot_agent(source: Path, *, command_preview: bool = False) -> str:
+def render_copilot_agent(
+    source: Path, *, command_preview: bool = False, known_agents: Collection[str] | None = None
+) -> str:
     parsed = fleet_frontmatter.parse_file(source)
     fields, body = parsed.fields, parsed.body
     if PLUGIN_BANNER_RE.search(body):
         raise ValueError(f"{source}: the Plugin addressing banner is retired; delete it")
+    inert = sorted(INERT_PLUGIN_AGENT_KEYS.intersection(fields))
+    if inert:
+        raise ValueError(
+            f"{source}: plugin agents silently ignore frontmatter key(s): {', '.join(inert)}"
+        )
     name = str(fields.get("name") or "")
     grants = fleet_frontmatter.tool_grants(fields.get("tools"))
     tools = {grant.base for grant in grants}
     # Validate the canonical Claude grant even though Copilot has no corresponding per-parent
     # target field. The `agent` alias preserves delegation capability, not target enforcement;
     # The host determines which child agents can actually be invoked.
-    fleet_frontmatter.delegation_targets(grants, source, plugin=PLUGIN_NAME)
+    targets = fleet_frontmatter.delegation_targets(grants, source, plugin=PLUGIN_NAME)
+    if known_agents is not None:
+        unknown = sorted(target for target in targets if target not in known_agents)
+        if unknown:
+            raise ValueError(f"{source}: unknown Agent target(s): {', '.join(unknown)}")
     mapped = {
         COPILOT_TOOL_MAP[item] for item in tools if item in COPILOT_TOOL_MAP
     } | {
@@ -175,6 +188,10 @@ def render_copilot_agent(source: Path, *, command_preview: bool = False) -> str:
         mapped.update(native for item in tools for native in COPILOT_NATIVE_BROWSER_MAP.get(item, ()))
     if name in GUARDED_AGENTS:
         mapped.discard("execute")
+    # Default Copilot has no per-parent child allowlist: an agent without `execute`
+    # must not receive unscoped `agent` delegation that can invoke an execute-capable lane.
+    if "execute" not in mapped:
+        mapped.discard("agent")
     ordered = [tool for tool in COPILOT_TOOL_ORDER if tool in mapped]
     ordered.extend(sorted(tool for tool in mapped if tool not in COPILOT_TOOL_ORDER))
     if name in GUARDED_AGENTS and command_preview:
@@ -307,10 +324,18 @@ def expected_outputs(root: Path) -> dict[Path, bytes]:
     agents = sorted((root / "agents").glob("*.md"))
     if not agents:
         raise ValueError(f"{root / 'agents'}: no canonical agents found")
+    known_agents = {source.stem for source in agents}
     for source in agents:
         if _is_link_or_reparse(source):
             raise ValueError(f"{source}: canonical source must not be a link/reparse point")
-        outputs[COPILOT_AGENTS / f"{source.stem}.agent.md"] = render_copilot_agent(source).encode("utf-8")
+        parsed_name = fleet_frontmatter.parse_file(source).fields.get("name")
+        if parsed_name != source.stem:
+            raise ValueError(
+                f"{source}: agent name {parsed_name!r} must match filename stem {source.stem!r}"
+            )
+        outputs[COPILOT_AGENTS / f"{source.stem}.agent.md"] = render_copilot_agent(
+            source, known_agents=known_agents
+        ).encode("utf-8")
 
     skill_root = root / "skills"
     skill_files = sorted(_walk_files(skill_root, "canonical source"))
@@ -415,6 +440,28 @@ def validate_platform_contracts(root: Path) -> list[str]:
             failures.append("hooks/hooks.json: raw-JSON prefilter bypasses the Python identity canary")
     except (OSError, json.JSONDecodeError, KeyError, IndexError, TypeError, ValueError) as exc:
         failures.append(f"hooks/hooks.json: invalid hook contract: {exc}")
+    guard_path = root / "scripts/readonly-guard.py"
+    agents_dir = root / "agents"
+    if guard_path.is_file() and agents_dir.is_dir():
+        try:
+            guard_ns = runpy.run_path(str(guard_path), run_name="_readonly_guard_contract")
+        except Exception as exc:
+            failures.append(f"scripts/readonly-guard.py: cannot load contract: {exc}")
+        else:
+            if guard_ns.get("PLUGIN_NAME") != PLUGIN_NAME:
+                failures.append(
+                    f"scripts/readonly-guard.py: PLUGIN_NAME {guard_ns.get('PLUGIN_NAME')!r} "
+                    f"must match {PLUGIN_NAME!r}"
+                )
+            canonical_agents = {path.stem for path in agents_dir.glob("*.md")}
+            if guard_ns.get("FLEET_AGENT_NAMES") != canonical_agents:
+                failures.append(
+                    "scripts/readonly-guard.py: FLEET_AGENT_NAMES must match agents/*.md stems"
+                )
+            if guard_ns.get("GUARDED_AGENT_NAMES") != GUARDED_AGENTS:
+                failures.append(
+                    "scripts/readonly-guard.py: GUARDED_AGENT_NAMES must match adapter GUARDED_AGENTS"
+                )
     return failures
 
 

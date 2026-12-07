@@ -2,9 +2,9 @@
 name: stack-profile
 description: >-
   What this team runs today: the current stack, which stacks it authors versus only supports, the
-  stay-in-lane rule, and the platform boundary. Load before editing code in a support-only stack
-  (Java/JVM), before recommending any runtime, tool, or infrastructure change, and when choosing
-  between observability backends. Triggers: "what's our stack", "should we use X for this", "can we
+  stay-in-lane rule, and the platform boundary. Load in the main session or pass as caller context
+  before editing code in a support-only stack (Java/JVM), before recommending any runtime, tool, or
+  infrastructure change, and when choosing between observability backends. Triggers: "what's our stack", "should we use X for this", "can we
   move this to Kubernetes / the cloud", "which backend do I query".
 argument-hint: "[the runtime, tool, or infrastructure question]"
 ---
@@ -12,14 +12,20 @@ argument-hint: "[the runtime, tool, or infrastructure question]"
 # Stack profile — current facts, not aspirations
 
 Estate facts as operated today; never promote planned candidates until a human owner records the
-decision here. Business context: stock trading firm (orders, accounts, markets, exchanges — never
+decision here. Fleet agents are repo-portable for global plugin use across repositories and do not
+hardcode this estate profile; when working in this team's estate, load `stack-profile` in the main
+session or supply its boundaries (such as Java/JVM being support-only and no self-managed
+Kubernetes) in the caller assignment or repository instructions. Business context: stock trading firm (orders, accounts, markets, exchanges — never
 retail examples); most incidents trace to dependencies (order management, trading apps, quote plant).
 
 ## Runtime and platform boundaries
 
 - **Production today:** On-prem servers + **PCF** (Tanzu Application Service / Elastic Application
   Runtime). **Apps Manager** is primary (many SREs lack `cf` CLI; skills lead with UI views and give
-  `cf` v8 / CAPI V3 fallback; without a protected path, `sre-assistant` runs no raw `cf` commands).
+  `cf` v8 / CAPI V3 fallback; under Claude Code's guard, `sre-assistant` is limited to the 5
+  allowlisted read-only `cf` commands (`target`, `app`, `events`, `logs --recent`, `revisions`)
+  with cooperative post-read username masking, while shell-less hosts like standard Copilot ask
+  the human for Apps Manager views or sanitized excerpts).
 - **Cloud migration (decision-pending):** GCP is approved; **Cloud Run** is the primary candidate for
   TAS-shaped apps and **GKE only if workload demands it** — never present either as decided or
   propose GKE. **No self-managed Kubernetes** anywhere (on-prem stays Kubernetes-free).

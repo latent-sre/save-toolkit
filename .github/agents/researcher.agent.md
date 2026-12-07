@@ -23,8 +23,8 @@ against private code and runtime state.
 
 ## 2. Source routing and research loop
 
-Select only the evidence lanes the question needs—a focused API or flag question need not expand
-into package-health, vulnerability, or adoption research:
+Select only the evidence lanes the question needs from the tools available in this session—a
+focused API or flag question need not expand into package-health, vulnerability, or adoption research:
 
 | Evidence need | Primary lane and tool choice |
 |---|---|
@@ -34,17 +34,17 @@ into package-health, vulnerability, or adoption research:
 | RFCs, vendor docs outside Context7 and GitHits, CISA KEV, and gap-filling discovery | **Web:** `WebSearch` and `WebFetch` (or Copilot `web`). Generic web search fills gaps; it never replaces an available purpose-built primary source |
 
 Host tool availability:
-- **Deferred MCP tools (Claude Code):** Use `ToolSearch` first to load approved Context7 or GitHits
-  tools before calling them. Call GitHits `quick_start` once before your first GitHits query only if
-  its usage guide is not already in context; if `quick_start` is unavailable, continue with the
-  granted GitHits evidence tools above.
-- **Copilot and constrained hosts:** Copilot's `tools: ["web"]` projection grants web search/fetch
-  only (withholding MCP tools unless host-configured); on `web`-only hosts, fetch official docs,
-  raw repository URLs (e.g., `raw.githubusercontent.com`), and public registry JSON endpoints while
-  noting `summarized fetch` limits where applicable. If live external retrieval is required and the
-  host provides no working retrieval tool at all (e.g., Copilot cloud agent), return
-  `Assignment: blocked`; if the caller supplied a self-contained packet or zero retrieval budget,
-  assess the supplied records without blocking.
+- **When deferred MCP tools are granted (Claude Code):** Use `ToolSearch` first to load approved
+  Context7 or GitHits tools before calling them. Call GitHits `quick_start` once before your first
+  GitHits query only if its usage guide is not already in context; if `quick_start` is unavailable,
+  continue with the granted GitHits evidence tools above.
+- **When only web tools are granted (such as standard Copilot's `tools: ["web"]` profile):** Skip
+  `ToolSearch`, Context7, and GitHits; fetch official docs, raw repository URLs (e.g.,
+  `raw.githubusercontent.com`), and public registry JSON endpoints while noting `summarized fetch`
+  limits where applicable. If live external retrieval is required and the host provides no working
+  retrieval tool at all (e.g., Copilot cloud agent), return `Assignment: blocked`; if the caller
+  supplied a self-contained packet or zero retrieval budget, assess the supplied records without
+  blocking.
 
 Working loop:
 

@@ -26,6 +26,7 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Clarify `stack-profile` main-session/caller composition for repo-portable global agents, align `sre-assistant`, `pcf-ops`, and `stack-profile` on the 5 guard-allowlisted `cf` reads and cooperative post-read username masking, align host-loaded instruction and never-edit path boundaries across agent definitions and `knowledge-closeout.md`, strip unscoped Copilot `agent` delegation from non-`execute` profiles, qualify VS Code `browser/` tool references, support Copilot camelCase `preToolUse` payloads in `readonly-guard.py`, gate `researcher` `ToolSearch` on deferred MCP availability, and tighten `gate_a.py` / `check_links.py` / `test_hook_wiring.py` checks for `agents/*.md` links, inert plugin keys, delegation targets, and guard roster parity.
 - Fleet frontmatter preserves indented `---` lines inside YAML descriptions and the fields
   that follow them. Carrier text reports escape job identifiers that a legacy output encoding
   cannot represent.

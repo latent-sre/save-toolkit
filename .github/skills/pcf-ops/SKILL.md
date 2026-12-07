@@ -29,10 +29,12 @@ target foundation, org, and space before reading any app data.
 | What changed, and who? | App **Overview** events: crash, restart, scale, update, with times | `cf events <app>` |
 | What do recent logs say? | **Observability > Logs**, without pressing Play (live stream) | `cf logs <app> --recent` |
 
-- `sre-assistant` may run only bare `cf target`, `cf app <app>`, `cf events <app>`, `cf logs <app> --recent`,
-  and `cf revisions <app>` (never live `cf logs` tails or target-changing flags), and must mask
-  authentication usernames before returning output. Ask the human for Apps Manager views or sanitized
-  excerpts when CLI access or output protection is unavailable.
+- Under Claude Code's guard, `sre-assistant` may run only bare `cf target`, `cf app <app>`,
+  `cf events <app>`, `cf logs <app> --recent`, and `cf revisions <app>` (never live `cf logs`
+  tails or target-changing flags), applying cooperative post-read masking to echoed authentication
+  usernames before returning output (raw `cf` output is not pre-LLM masked). Ask the human for
+  Apps Manager views or sanitized excerpts when CLI access is unavailable (such as standard
+  Copilot) or strict pre-LLM identity redaction is required.
 - `cf logs --recent` and Apps Manager **Logs** pull from Log Cache (capped at ~1,000 lines and pruned
   by memory, not time). Record the interval actually covered, and use **Splunk** (`obs-analysis`) for history.
 - A crash/OOM, restage, scale, or `audit.app.update` / `droplet.create` in **Overview** events or

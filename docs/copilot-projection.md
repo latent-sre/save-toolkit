@@ -14,9 +14,11 @@ and [Copilot frontmatter reference](../skills/agent-authoring/references/copilot
   Agent resource links resolve from the generated workspace agent to the matching workspace skill.
 - Agent headers omit Local-only `agents`, `handoffs`, `argument-hint`, and `advancedOptions`.
   The workspace skills retain their argument hints.
-- Canonical Claude delegation grants are still validated, and their `agent` tool alias is retained.
-  It enables delegation without enforcing the canonical child list. COPILOT-HARNESS-001 remains
-  open until the chosen boundary is verified for agents discovered from the workspace.
+- Canonical Claude delegation grants are still validated. Non-`execute` profiles
+  (`sre-assistant`, `principal-engineer`, `reliability-engineer`) omit unscoped `agent`
+  delegation so they cannot escalate to execute-capable lanes while COPILOT-HARNESS-001
+  remains open; execute-capable delegating lanes (`software-engineer`, `observability-engineer`,
+  `reviewer`) retain `agent`, which enables delegation without enforcing the canonical child list.
 - Empty mapped agent tool lists fail generation before existing output is replaced. VS Code's
   converter interprets empty or missing lists as all session-configured tools. This guard catches
   complete mapping loss; nonempty lists still need checks for missing integrations and host defaults.
@@ -48,10 +50,10 @@ The preview's explicit `--copilot` guard mode uses agent-hook scoping, not Claud
 | `software-engineer` | Read/search/edit/execute, delegation, and todo; already able to build and test with the host's shell |
 | `observability-engineer` | The same capability groups; already able to query Grafana through commands without a Grafana MCP, under its existing change authority |
 | `reviewer` | Read/search/edit/execute, delegation intended for the local evidence helper, and todo; runs checks only in a scratch copy, and outside contributions only in isolated CI |
-| `sre-assistant` | Read/search, delegation intended for researcher, and selected native/MCP browser viewing interactions under read-only session controls; the command preview adds only terminal execution/output for reviewed reads |
+| `sre-assistant` | Read/search, and selected native/MCP browser viewing interactions under read-only session controls; omits `execute` and unscoped `agent` delegation until per-parent child allowlists exist; the command preview adds only terminal execution/output for reviewed reads |
 | `repository-investigator`, `scribe` | File investigation or document edits; shell execution is outside their assignments |
-| `reliability-engineer` | Read/search/edit and delegation intended for the canonical evidence helpers; no execute, because design documents are its only writes and live evidence comes through `sre-assistant` |
-| `principal-engineer` | Read/search/edit and delegation intended for `researcher`; its Claude profile holds guarded read-only Bash/PowerShell (`git`/`gh` history and consumer checks), while standard Copilot omits `execute` like `sre-assistant` |
+| `reliability-engineer` | Read/search/edit; omits `execute` and unscoped `agent` delegation until per-parent child allowlists exist, because design documents are its only writes and live evidence comes through the caller or `sre-assistant` |
+| `principal-engineer` | Read/search/edit; its Claude profile holds guarded read-only Bash/PowerShell (`git`/`gh` history and consumer checks) and `researcher` delegation, while Copilot omits `execute` and unscoped `agent` delegation until per-parent child allowlists exist |
 | `researcher` | Public web access; no local files or shell. Adding exact Context7/GitHits tools needs the target host's registered tool IDs, not wildcard MCP grants. On Copilot cloud agent `web` does not apply, so researcher has no working tool there; route cited research through VS Code or Claude |
 
 The helper assignments above describe intended routing. Copilot does not enforce those target
@@ -64,11 +66,11 @@ production changes or access beyond the human's assignment.
 
 ## Browser grants
 
-Browser investigation grants are exclusive to the SRE lane. The generator derives native VS Code
-`openBrowserPage`, `navigatePage`, `readPage`, `screenshotPage`, `clickElement`, `hoverElement` and
-`typeInPage` from the corresponding exact canonical Playwright capabilities. The documented agent-file
-form is `browser/<tool>`, but the generator still emits the bare names, pending a host check. There
-is no wildcard, dialog, upload or page-code grant.
+Browser investigation grants are exclusive to the SRE lane. The generator derives documented
+qualified native VS Code references (`browser/openBrowserPage`, `browser/navigatePage`,
+`browser/readPage`, `browser/screenshotPage`, `browser/clickElement`, `browser/hoverElement`,
+and `browser/typeInPage`) from the corresponding exact canonical Playwright capabilities,
+pending installed-host verification. There is no wildcard, dialog, upload or page-code grant.
 MCP still needs a registered server; native VS Code opens an isolated page, or uses a page the human
 explicitly shares, with that tab's sign-in.
 Neither frontmatter nor a viewing-only prompt enforces read-only account rights, secret masking,
