@@ -78,19 +78,25 @@ starts at 0 GiB until requested). Read the failing `resource.labels.revision_nam
 
 ## Mitigation you recommend (never run): traffic rollback
 
-Match failing `httpRequest.requestUrl` to serving `resource.labels.revision_name` and compare current
-vs. last known-good routing (service splits, tagged URLs, upstream LB host/path rules). Confirm the
-target revision has capacity and compatibility before recommending a write:
+Match the failing `httpRequest.requestUrl` to its serving `resource.labels.revision_name`. Show the
+effective route and the proposed last-known-good route side by side, citing the routing record.
+Confirm each destination can handle its proposed load and is compatible with current callers and data.
 
-- **Tagged URL only:** `--update-tags <tag>=<revision>` (retire new tags only with caller agreement).
-- **Service URL:** `<previous-revision>=100` (or restore prior split; use `--to-latest` only after confirming latest):
+- **Service URL.** Prepare `gcloud run services update-traffic <service> --to-revisions <recorded-allocation> --region <region> --project <project>`.
+  Supply the full comma-separated list of recorded `REVISION=PERCENT` entries totaling 100. A
+  partial list redistributes other traffic. For a recorded `LATEST` share, check which ready
+  revision would receive it today. If that revision is failing, propose pinning the recorded healthy
+  revision for that share. Use `--to-latest` only for a recorded all-to-latest policy with a healthy
+  current target. If the prior allocation is unknown, ask the release owner for the record before
+  proposing percentages. See the [traffic assignment reference](https://docs.cloud.google.com/sdk/gcloud/reference/run/services/update-traffic).
+- **Tagged URL only.** Restore the recorded tag target with `--update-tags <tag>=<revision>`, or
+  propose retiring a newly introduced tag with caller agreement. Keep the healthy service allocation.
+- **Upstream routing.** If a load balancer host or path rule selects the failing destination, take
+  that rule and its recorded prior target to the routing owner.
 
-```bash
-gcloud run services update-traffic <service> --to-revisions <revision>=80,<previous-revision>=20 --region <region> --project <project>
-```
-
-Human release owners execute this Tier 2 change under `production-change-gate` (ITO approves in TLC
-for declared incidents); read back effective routes and verify responses + 429 logs afterward.
+The human release owner executes the approved Tier 2 change under `production-change-gate` (ITO
+approves in TLC for declared incidents). Read back effective routes and verify responses on the
+affected URL and 429s in request logs afterward.
 
 ## Cloud Foundry → Cloud Run mapping
 

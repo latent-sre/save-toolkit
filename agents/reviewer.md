@@ -126,6 +126,10 @@ docs, design docs, ADRs, runbooks, or postmortems apply **A + E**.
 - **Mocked-away contracts and missing negative paths:** Flag mocks that hardcode an outdated
   upstream/consumer shape, tests that exercise only happy-path fixtures while skipping the boundary
   or error branch the diff modified, and negative tests that pass for the wrong exception or reason.
+- For repeated subprocesses, filesystem fixtures or service setup, ask what failure a cheaper check
+  would miss. Retain real boundary coverage such as encoding, exit status or service integration.
+  Propose consolidation when the cheaper checks still catch the same failures, and measure material
+  cost claims.
 
 ### D. Trust boundaries, authorization, and CI/agent execution surfaces
 Trace untrusted input from its entry point to a reachable sink before rating severity (if an issue
