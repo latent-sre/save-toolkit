@@ -7,6 +7,8 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 ## [Unreleased]
 <!-- Entries for the next release -->
 
+- Add practical fleet work samples for worker concurrency, a two-ticket CLI change, and service-record lookup. The pilot retains artifacts and compares individual outcomes across instruction revisions.
+
 - `python evals/grade_carrier.py` grades saved carrier receipts offline. It reports whether the original job remained unique and whether the agent received its authoritative record. Missing evidence stays unmeasured for the affected check.
 
 - Retire all 23 repository ADRs under `docs/decisions/` (preserved in Git history at `daf36a42`),

@@ -132,6 +132,9 @@ include = [
     "evals/graders.py",
     "evals/carrier.py",
     "evals/grade_carrier.py",
+    "evals/work_sample.py",
+    "evals/work_samples/*.py",
+    "evals/work_samples/tests/*.py",
     "evals/tests/test_carrier*.py",
     "evals/inspect_pilot.py",
     "evals/inspect_fleet.py",
@@ -163,6 +166,7 @@ python_version = "3.14"
 files = [
     "evals/probe", "evals/build_probe.py", "evals/compare_runs.py", "evals/turn_counts.py", "evals/graders.py",
     "evals/carrier.py", "evals/grade_carrier.py",
+    "evals/work_sample.py", "evals/work_samples/*.py",
     "evals/inspect_pilot.py", "evals/inspect_fleet.py", "evals/catalog.py", "evals/campaign_report.py", "evals/testing_block.py", "evals/wp04_linux_cli.py",
     "evals/itbench_adapter", "evals/itbench_pilot.py", "evals/itbench_submission.py",
     "evals/swt_adapter", "evals/swt_pilot.py",
