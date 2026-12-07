@@ -1275,6 +1275,33 @@ class CrossPlatformReads(unittest.TestCase):
         self.assertEqual("deny", self.guard("python -c pass", "runTerminalCommand", True))
         self.assertEqual("deny", self.guard("echo $GRAFANA_SA_TOKEN", "Bash"))
 
+    def test_copilot_camelcase_payloads_are_classified_and_validated(self):
+        for payload, expected in (
+            ({"toolName": "bash", "toolArgs": {"command": "git status --short"}}, "allow"),
+            ({"toolName": "bash", "toolArgs": {"command": "touch x"}}, "deny"),
+            ({"toolName": "bash", "toolArgs": json.dumps({"command": "git status --short"})}, "allow"),
+            ({"toolName": "bash", "toolArgs": json.dumps({"command": "touch x"})}, "deny"),
+            ({"toolName": "powershell", "toolArgs": {"command": "Get-Date -Format o"}}, "allow"),
+            ({"toolName": "powershell", "toolArgs": {"command": "Remove-Item x"}}, "deny"),
+            ({"toolName": "view", "toolArgs": {"path": "README.md"}}, "allow"),
+            ({"toolName": "bash", "agentType": "principal-engineer", "toolArgs": {"command": "git status --short"}}, "allow"),
+            ({"toolName": "bash", "agentType": "principal-engineer", "toolArgs": {"command": "cat README.md"}}, "deny"),
+        ):
+            with self.subTest(payload=payload):
+                self.assertEqual(expected, guard_decision(run_guard(json.dumps(payload), copilot=True)))
+
+        for bad_payload in (
+            {"toolName": "bash", "toolArgs": "{not json"},
+            {"toolName": "bash", "toolArgs": "[]"},
+            {"toolName": "bash", "tool_name": "view", "toolArgs": {"command": "git status"}},
+            {"toolName": "bash", "tool_input": {"command": "git status"}, "toolArgs": {"command": "git diff"}},
+            {"toolName": "bash", "agentType": "principal-engineer", "agent_type": "sre-assistant",
+             "toolArgs": {"command": "git status"}},
+        ):
+            with self.subTest(bad_payload=bad_payload):
+                proc = run_guard(json.dumps(bad_payload), copilot=True)
+                self.assertEqual(GUARD_INDETERMINATE, proc.returncode)
+
     def test_posix_copilot_launcher_honors_guard_decisions(self):
         # A local skip leaves installed macOS acceptance outstanding; CI fails without a shell.
         shell = require_shell()

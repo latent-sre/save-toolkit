@@ -85,6 +85,7 @@ LIVE_DOC_ROOTS = (
     "commands/adr.md",
 )
 LIVE_DOC_DIR_GLOBS = (
+    ("agents", "*.md"),
     ("docs", "*.md"),
     ("docs/reviews", "*.md"),
     ("docs/fleet-evaluation", "*.md"),

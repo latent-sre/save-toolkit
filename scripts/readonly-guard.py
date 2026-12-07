@@ -15,7 +15,7 @@ is SILENTLY IGNORED ("For security reasons, `hooks`, `mcpServers`, and `permissi
 supported for plugin-shipped agents" — code.claude.com/docs/en/plugins-reference). Probed on CLI
 2.1.200: a plugin agent's frontmatter hook never fired, while a byte-identical hook on a
 project-scope agent did. Leaving `hooks:` on a plugin agent would read as armor and provide none, so
-validate_fleet.py now rejects that key outright.
+generate_platform_adapters.py and test_hook_wiring.py now reject that key outright.
 
 Nor can the `tools:` field do this job. A scoped grant like `tools: Bash(git diff:*)` LOOKS like it
 narrows Bash, and does nothing: probed on CLI 2.1.200, agents granted `Bash(git diff:*)` and
@@ -33,7 +33,7 @@ ALLOWLIST, NOT DENYLIST — the load-bearing design decision.
   write, so a denylist is permanently behind, and its failure mode is SILENT: an unlisted writer
   simply runs.
 
-  So it is inverted. We enumerate what a read-only reviewer actually NEEDS — a bounded, knowable
+  So it is inverted. We enumerate what a read-only guarded agent actually NEEDS — a bounded, knowable
   set — and deny everything else. Failure now means a legitimate read gets blocked: loud, obvious,
   and fixed by adding one entry. That is the right direction to fail in.
 
@@ -48,12 +48,12 @@ ALLOWLIST, NOT DENYLIST — the load-bearing design decision.
 NO CODE EXECUTION, DELIBERATELY. There is no `python`, `pytest`, `npm`, or `make` on the allowlist,
 and no exemption for any script — not even this repository's own validator. Running a repo's test
 suite executes that repo's code under your account; no command filter can make that read-only, and
-pretending otherwise is the dishonest part. A reviewer cites the builder's test evidence or CI
+pretending otherwise is the dishonest part. A guarded agent cites the builder's test evidence or CI
 instead. This also dissolves, rather than fixes, the old relative-path exemption for
-`scripts/validate_fleet.py`, which a repository under review could have supplied itself.
+`scripts/generate_platform_adapters.py`, which a repository under inspection could have supplied itself.
 
 Honest boundary — this is still NOT a sandbox. An allowlisted command with a flag combination we
-did not consider may yet do something surprising, and a reviewer that can read files can read
+did not consider may yet do something surprising, and an agent that can read files can read
 secrets. The LOAD-BEARING control remains OS-level least privilege. What this now guarantees is far
 narrower and far more defensible than before: nothing outside a short, reviewed list of readers ever
 runs.
@@ -379,7 +379,7 @@ def explain_powershell(command: str, *, shell_independent: bool = False) -> str 
     return None
 # `ag` (the silver searcher) was here and is deliberately GONE: it documents `--pager COMMAND`, the
 # same execute-a-program lever gated on `rg` below, and it is redundant — `rg` and `grep` both cover
-# search. Per this file's own rule the allowlist carries what a reviewer NEEDS; an un-enumerable
+# search. Per this file's own rule the allowlist carries what a read-only guarded agent NEEDS; an un-enumerable
 # tool nothing needs is the easiest to leave off. Restoring it means an `_RG_EXECUTION_FLAGS`-style
 # gate verified against the installed binary, not just putting the name back.
 # ripgrep flags that run an external program (or a PATH-resolved helper) mid-search, turning a
@@ -409,14 +409,14 @@ _GIT_READ = frozenset({
     "ls-files", "ls-tree", "cat-file", "show-ref", "grep", "whatchanged", "diff-tree",
     "merge-base", "name-rev", "version", "check-ignore",
 })
-# `check-ignore` earns its slot the way every reader must: a review NEED (proving a secret/key path
+# `check-ignore` earns its slot the way every reader must: a triage NEED (proving a secret/key path
 # is actually gitignored, negation rules included — reconstructing that from .gitignore by hand is
-# where a reviewer silently gets it wrong) and a clean surface (per git-check-ignore(1) it prints
+# where an agent silently gets it wrong) and a clean surface (per git-check-ignore(1) it prints
 # ignore status and the matching rule, with no exec-capable or output-redirect flag).
 # `help` was on this list and is deliberately GONE: `git help -w/--web` hands off to
 # `git web--browse`, which runs the command named by `web.browser`/`browser.<tool>.cmd` config, and
 # `-i` shells out to an info reader. Removing the SUBCOMMAND closes every viewer spelling at once,
-# where denying the flags would leave the next one to be discovered. Reviewing a diff never needs
+# where denying the flags would leave the next one to be discovered. Inspecting a repository never needs
 # git's own manual.
 # Flags on _GIT_READ subcommands that redirect output into a file. `--output=<file>` and its
 # separate-argument form `-o <file>` are accepted by diff/log/show/diff-tree/whatchanged (they
@@ -1285,6 +1285,43 @@ def credential_reason(command: str) -> str | None:
     return None
 
 
+def _copilot_payload(data: dict[object, object]) -> tuple[str | None, dict[object, object], str | None] | None:
+    """Normalize snake_case and Copilot native camelCase PreToolUse payloads."""
+    raw_tool_name = data.get("tool_name")
+    camel_tool_name = data.get("toolName")
+    if not isinstance(raw_tool_name, str | None) or not isinstance(camel_tool_name, str | None):
+        return None
+    if raw_tool_name is not None and camel_tool_name is not None and raw_tool_name != camel_tool_name:
+        return None
+    tool_name = raw_tool_name if raw_tool_name is not None else camel_tool_name
+
+    raw_agent = data.get("agent_type")
+    camel_agent = data.get("agentType")
+    if not isinstance(raw_agent, str | None) or not isinstance(camel_agent, str | None):
+        return None
+    if raw_agent is not None and camel_agent is not None and raw_agent != camel_agent:
+        return None
+    agent = raw_agent if raw_agent is not None else camel_agent
+
+    raw_input = data.get("tool_input")
+    camel_args: object = data.get("toolArgs")
+    if isinstance(camel_args, str):
+        try:
+            camel_args = json.loads(camel_args)
+        except ValueError:
+            return None
+        if not isinstance(camel_args, dict):
+            return None
+    if not isinstance(raw_input, dict | None) or not isinstance(camel_args, dict | None):
+        return None
+    if raw_input is not None and camel_args is not None and raw_input != camel_args:
+        return None
+    tool_input: dict[object, object] = (
+        raw_input if raw_input is not None else (camel_args if camel_args is not None else {})
+    )
+    return tool_name, tool_input, agent
+
+
 def main() -> None:
     try:
         # Read raw bytes and decode with utf-8-sig so a leading BOM (which some Windows shells
@@ -1305,6 +1342,41 @@ def main() -> None:
     copilot = sys.argv[1:] == ["--copilot"]
     if sys.argv[1:] and not copilot:
         sys.exit(EXIT_INDETERMINATE)
+    if copilot:
+        parsed = _copilot_payload(data)
+        if parsed is None:
+            sys.exit(EXIT_INDETERMINATE)
+        copilot_tool, copilot_input, copilot_agent = parsed
+        # This entry point is attached to sre-assistant's own VS Code agent hook. It must not
+        # depend on Claude's undocumented agent_type field, nor be installed session-wide.
+        terminals = {
+            "run_in_terminal", "runterminalcommand", "runinterminal",
+            "execute/runinterminal", "bash", "powershell", "shell",
+        }
+        if (isinstance(copilot_tool, str) and copilot_tool.lower() in terminals) or "command" in copilot_input:
+            copilot_command = copilot_input.get("command")
+            if not isinstance(copilot_command, str) or not copilot_command.strip():
+                sys.exit(EXIT_INDETERMINATE)
+            credential = credential_reason(copilot_command)
+            if credential is not None:
+                _deny(
+                    f"Blocked by the fleet credential rule: {credential}. Ask the human owner to "
+                    "run it and paste a sanitized excerpt; never route a live credential through "
+                    "an agent's context."
+                )
+            # Copilot's integrated terminal can be configured independently of host OS. Use
+            # the restricted grammar on every host; POSIX-only observation forms are literal.
+            reason = explain_powershell(copilot_command, shell_independent=True)
+            if reason is not None and copilot_read_allowed(copilot_command):
+                reason = None
+            if reason is None and copilot_agent in _PRINCIPAL_ENGINEER_AGENTS:
+                reason = _principal_engineer_reason(copilot_command, powershell=True)
+            if reason:
+                if copilot_agent in _PRINCIPAL_ENGINEER_AGENTS:
+                    _deny(f"Blocked by the read-only agent allowlist guard: {reason}. {_PRINCIPAL_ENGINEER_GUIDANCE}")
+                _deny("Blocked by the SRE command guard: " + reason)
+        _allow()
+
     tool_name = data.get("tool_name")
     agent = data.get("agent_type")
     tool_input = data.get("tool_input")
@@ -1317,33 +1389,6 @@ def main() -> None:
     if not (isinstance(tool_input, dict) and isinstance(tool_name, str | None)
             and isinstance(agent, str | None)):
         sys.exit(EXIT_INDETERMINATE)
-    if copilot:
-        # This entry point is attached to sre-assistant's own VS Code agent hook. It must not
-        # depend on Claude's undocumented agent_type field, nor be installed session-wide.
-        terminals = {"run_in_terminal", "runTerminalCommand", "runInTerminal", "execute/runInTerminal"}
-        if tool_name in terminals or "command" in tool_input:
-            command = tool_input.get("command")
-            if not isinstance(command, str) or not command.strip():
-                sys.exit(EXIT_INDETERMINATE)
-            credential = credential_reason(command)
-            if credential is not None:
-                _deny(
-                    f"Blocked by the fleet credential rule: {credential}. Ask the human owner to "
-                    "run it and paste a sanitized excerpt; never route a live credential through "
-                    "an agent's context."
-                )
-            # Copilot's integrated terminal can be configured independently of host OS. Use
-            # the restricted grammar on every host; POSIX-only observation forms are literal.
-            reason = explain_powershell(command, shell_independent=True)
-            if reason is not None and copilot_read_allowed(command):
-                reason = None
-            if reason is None and agent in _PRINCIPAL_ENGINEER_AGENTS:
-                reason = _principal_engineer_reason(command, powershell=True)
-            if reason:
-                if agent in _PRINCIPAL_ENGINEER_AGENTS:
-                    _deny(f"Blocked by the read-only agent allowlist guard: {reason}. {_PRINCIPAL_ENGINEER_GUIDANCE}")
-                _deny("Blocked by the SRE command guard: " + reason)
-        _allow()
     if tool_name not in {"Bash", "PowerShell"}:
         _allow()
 
@@ -1374,7 +1419,7 @@ def main() -> None:
     if agent not in GUARDED_AGENTS:
         # Contract canary. `agent_type` is undocumented. If it is renamed upstream, every payload
         # starts looking like the main loop and the guard would quietly stop guarding — precisely
-        # the silent-disarm class of bug this fleet hardened against in validate_fleet.py. So when
+        # the silent-disarm class of bug this fleet hardened against in test_hook_wiring.py. So when
         # the payload still identifies a guarded agent under some OTHER key, yet no `agent_type`
         # did, treat the contract as broken and fail CLOSED.
         #

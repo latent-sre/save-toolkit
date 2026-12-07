@@ -233,7 +233,8 @@ class HookWiringTests(unittest.TestCase):
         for path in sorted((ROOT / "agents").glob("*.md")):
             # The block starts at its first key, so a leading newline lets that key match too.
             frontmatter = "\n" + frontmatter_block(path.read_text(encoding="utf-8"))
-            self.assertNotIn("\nhooks:", frontmatter, path.name)
+            for key in ("hooks", "mcpServers", "permissionMode", "initialPrompt"):
+                self.assertNotIn(f"\n{key}:", frontmatter, f"{path.name}: {key}")
 
     def test_exact_hook_command_allows_safe_denies_write_and_ignores_main(self) -> None:
         """The ONLY test that runs the real inlined hooks.json command string.

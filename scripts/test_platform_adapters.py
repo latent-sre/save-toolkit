@@ -126,20 +126,28 @@ class PlatformAdapterTests(unittest.TestCase):
             "browser_click", "browser_hover", "browser_type", "browser_select_option",
             "browser_press_key", "browser_wait_for",
         )}
-        native = {"openBrowserPage", "navigatePage", "readPage", "screenshotPage",
-                  "clickElement", "hoverElement", "typeInPage"}
+        native = {
+            "browser/openBrowserPage", "browser/navigatePage", "browser/readPage",
+            "browser/screenshotPage", "browser/clickElement", "browser/hoverElement",
+            "browser/typeInPage",
+        }
+        excluded = {
+            "runPlaywrightCode", "browser/runPlaywrightCode",
+            "handleDialog", "browser/handleDialog",
+            "dragElement", "browser/dragElement",
+        }
         for source in (ROOT / "agents").glob("*.md"):
             tools = set(self._copilot(source.stem, "tools"))
             browser = {t for t in tools if "playwright" in t}
             self.assertEqual(expected if source.stem == "sre-assistant" else set(), browser, source.stem)
             self.assertEqual(native if source.stem == "sre-assistant" else set(), tools & native)
-            self.assertFalse(tools & {"runPlaywrightCode", "handleDialog", "dragElement"})
+            self.assertFalse(tools & excluded)
 
     def test_native_browser_mapping_cannot_survive_removing_source_grants(self) -> None:
         source = self._temporary_root() / "sre-assistant.md"
         original = (ROOT / "agents/sre-assistant.md").read_text(encoding="utf-8")
         source.write_text(re.sub(r", mcp__microsoft_playwright_mcp__\w+", "", original), encoding="utf-8")
-        self.assertEqual(["read", "search", "agent"],
+        self.assertEqual(["read", "search"],
                          frontmatter_value(adapters.render_copilot_agent(source), "tools"))
 
     def test_powershell_grant_requires_its_hook_handler(self) -> None:
@@ -207,25 +215,81 @@ class PlatformAdapterTests(unittest.TestCase):
 
     def test_copilot_agents_preserve_delegation_tool_presence_without_local_allowlists(self) -> None:
         expected = {
-            "observability-engineer": ["scribe", "researcher"],
-            "principal-engineer": ["researcher"],
-            "reliability-engineer": ["repository-investigator", "sre-assistant", "researcher"],
-            "repository-investigator": None,
-            "researcher": None,
-            "reviewer": ["repository-investigator"],
-            "scribe": None,
-            "software-engineer": ["reviewer", "scribe", "researcher"],
-            "sre-assistant": ["researcher"],
+            "observability-engineer": True,
+            "principal-engineer": False,
+            "reliability-engineer": False,
+            "repository-investigator": False,
+            "researcher": False,
+            "reviewer": True,
+            "scribe": False,
+            "software-engineer": True,
+            "sre-assistant": False,
         }
         self.assertEqual(
             set(expected),
             {path.stem for path in (ROOT / "agents").glob("*.md")},
             "every canonical agent must have an explicit Copilot delegation expectation",
         )
-        for name, allowed_agents in expected.items():
+        for name, expects_agent in expected.items():
             with self.subTest(agent=name):
                 self.assertIsNone(self._copilot(name, "agents"))
-                self.assertEqual(allowed_agents is not None, "agent" in self._copilot(name, "tools"))
+                self.assertEqual(expects_agent, "agent" in self._copilot(name, "tools"))
+        for name in sorted(adapters.GUARDED_AGENTS):
+            preview = adapters.render_copilot_agent(ROOT / "agents" / f"{name}.md", command_preview=True)
+            self.assertNotIn("agent", frontmatter_value(preview, "tools"), name)
+
+    def test_copilot_agent_rejects_inert_plugin_frontmatter_keys(self) -> None:
+        source = self._temporary_root() / "probe-agent.md"
+        for key, block in (
+            ("hooks", "hooks: {}\n"),
+            ("mcpServers", "mcpServers: {}\n"),
+            ("permissionMode", "permissionMode: acceptEdits\n"),
+            ("initialPrompt", "initialPrompt: Hello\n"),
+        ):
+            with self.subTest(key=key):
+                source.write_text(
+                    f"---\nname: probe-agent\ndescription: Inert key probe.\ntools: Read\n{block}---\nProbe.\n",
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, "silently ignore"):
+                    adapters.render_copilot_agent(source)
+
+    def test_expected_outputs_rejects_unknown_delegation_target_and_name_mismatch(self) -> None:
+        root = self._example_root()
+        (root / "agents/software-engineer.md").write_text(
+            "---\nname: software-engineer\ndescription: Bad target probe.\n"
+            "tools: Read, Agent(save-toolkit:nonexistent)\n---\n\nProbe.\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "unknown Agent target"):
+            adapters.expected_outputs(root)
+
+        root = self._example_root()
+        (root / "agents/software-engineer.md").write_text(
+            "---\nname: wrong-name\ndescription: Name mismatch probe.\ntools: Read\n---\n\nProbe.\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "must match filename stem"):
+            adapters.expected_outputs(root)
+
+    def test_validate_platform_contracts_detects_readonly_guard_roster_drift(self) -> None:
+        root = self._contract_root()
+        shutil.copytree(ROOT / "agents", root / "agents")
+        guard_copy = root / "scripts/readonly-guard.py"
+        guard_copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "scripts/readonly-guard.py", guard_copy)
+        self.assertEqual([], adapters.validate_platform_contracts(root))
+
+        original = guard_copy.read_text(encoding="utf-8")
+        guard_copy.write_text(original.replace('"researcher", ', "", 1), encoding="utf-8")
+        failures = adapters.validate_platform_contracts(root)
+        self.assertTrue(any("FLEET_AGENT_NAMES" in failure for failure in failures), failures)
+
+        guard_copy.write_text(
+            original.replace('"principal-engineer"', '"reviewer"', 1), encoding="utf-8"
+        )
+        failures = adapters.validate_platform_contracts(root)
+        self.assertTrue(any("GUARDED_AGENT_NAMES" in failure for failure in failures), failures)
 
     def test_copilot_agent_rejects_an_unscoped_agent_tool(self) -> None:
         agent = (

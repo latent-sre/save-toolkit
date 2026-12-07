@@ -39,7 +39,8 @@ Invoke `/save-toolkit:adr` manually to draft an architecture decision record.
 <a id="limits"></a>
 
 Claude Code guards shell reads for `sre-assistant` and limits `principal-engineer`’s shell
-to read-only `git` and `gh`. The standard Copilot profiles omit terminal execution for both.
+to read-only `git` and `gh`. The standard Copilot profiles omit terminal execution and unscoped
+delegation for both.
 [Copilot capabilities](docs/copilot-projection.md#capability-choices)
 
 A human or protected automation executes [live changes](skills/production-change-gate/SKILL.md).

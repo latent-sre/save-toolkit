@@ -738,6 +738,18 @@ class LiveDocLinkTests(Fixture):
         failures = check_links._check_live_doc_links(self.root)
         self.assertTrue(any("evals/docs/running.md" in item and "dead link" in item for item in failures), failures)
 
+    def test_agent_links_and_anchors_are_checked(self) -> None:
+        self.write("docs/target.md", "# Real Heading\n")
+        self.write(
+            "agents/probe.md",
+            "See [ok](../docs/target.md#real-heading), "
+            "[dead-file](../docs/missing.md), and [dead-anchor](../docs/target.md#nope).\n",
+        )
+        failures = check_links._check_live_doc_links(self.root)
+        self.assertTrue(any("agents/probe.md" in item and "dead link" in item for item in failures), failures)
+        self.assertTrue(any("agents/probe.md" in item and "dead anchor" in item for item in failures), failures)
+        self.assertFalse(any("#real-heading" in item for item in failures), failures)
+
     def test_a_symlinked_root_does_not_make_every_link_escape(self) -> None:
         """The containment test must canonicalize the root before comparing against it.
 

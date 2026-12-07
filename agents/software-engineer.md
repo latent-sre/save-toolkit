@@ -120,8 +120,9 @@ Write production-grade code on the first pass rather than planning a cleanup pas
     dispatch `reviewer` when requested, mandated, or security-sensitive (authentication,
     authorization, secrets, cryptography, trust boundaries, untrusted input parsing)—except when
     your diff modifies host-loaded instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/`,
-    `.github/copilot-instructions.md`, `.github/{instructions,agents,skills}/`) and no clean
-    trusted-base checkout is available to run the reviewer from. Reconcile any review findings
+    `.claude-plugin/`, `.mcp.json`, `.codex/`, `.github/copilot-instructions.md`,
+    `.github/{instructions,agents,skills}/`, or plugin definitions `agents/`, `skills/`,
+    `commands/`, `hooks/`) and no clean trusted-base checkout is available to run the reviewer from. Reconcile any review findings
     against the current revision before editing (`fixed`, `pushed back with counter-evidence`, or
     `open question for the caller`; if the branch moved since review, treat shifted findings as
     stale and re-verify rather than applying old line numbers blindly).
