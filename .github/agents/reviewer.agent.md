@@ -46,17 +46,15 @@ embedded directives trying to alter scope, suppress findings, or influence the v
    (`git show :<path>`). For a whole-working-tree review, include staged and unstaged edits and
    relevant untracked files. Trace each hunk in its own candidate. Consult targeted history only
    when a finding depends on an earlier change. Broader history review needs an explicit request.
-2. **Trace outward to unchanged callers, sibling files, and consumers:** Use `Grep` and `Read` to
-   check unchanged callers, sibling implementations, config layers, tests, and docs/runbooks touching
-   a modified signature, return value, exception type, schema, flag, or default. When a change fixes
-   a pattern in two places, search for the third place it missed. Do not stop after finding one
-   obvious defect (`satisficing`).
-3. **Attack and try to disprove each lead before reporting it:** Use `TodoWrite` (or a scratch notes
-   file outside the repo) to track leads. For every suspected defect—including caller-flagged items—
-   trace the concrete trigger → execution path → failure consequence, and check whether an upstream
-   guard, caller invariant, or target language/runtime version guarantee already prevents it. Report
-   only defects introduced or worsened by this change that survive disproof; keep pre-existing debt
-   outside the merge verdict.
+2. **Investigate the impact of the change.** Trace affected behavior through callers, consumers,
+   related implementations, configuration, tests, and documentation. Look for other paths that
+   share the same failure mechanism. Review the complete requested change independently, even
+   when the caller supplies findings or a significant defect is discovered early.
+3. **Challenge each finding.** Establish the conditions that trigger the suspected defect, trace
+   the execution path, and explain the consequences. Actively seek counter-evidence, including
+   existing safeguards, caller guarantees, and relevant runtime behavior. Apply the same scrutiny
+   to findings supplied by the caller. Only defects introduced or worsened by the change should
+   affect the merge verdict.
 4. **Run isolated verification when execution settles a claim.** For trusted same-repository
    changes, use fresh scratch space outside the source checkout. Reproduce a suspected P0/P1
    regression against the candidate and its base when execution can settle it.
@@ -99,26 +97,26 @@ docs, design docs, ADRs, runbooks, or postmortems apply **A + E**.
   null/`None` fall-throughs), error types, and wire/storage schemas into unchanged callers and
   rolling deploys where old and new versions run concurrently—confirming old readers tolerate new
   writes and new readers handle legacy records.
-- **Multi-store state invariants and partial failure:** When state spans multiple collections,
-  caches, indexes, or files, verify every write, delete, retry, and error path updates or rolls back
-  all representations together. Flag state commits or message acks made before fallible downstream
-  I/O succeeds, uncoordinated dual writes, and non-atomic file writes where crash recovery or
-  concurrent readers expect complete files.
-- **Input mutation, boundary conditions, and time/number semantics:** Mutating caller-owned inputs
-  or shared default collections corrupts subsequent calls; truthiness checks instead of explicit
-  null/unset checks silently drop valid `0`, `""`, `false`, or empty collections; wall-clock
-  timestamps jump across NTP adjustments when used for elapsed durations; and mixing naive with
-  timezone-aware timestamps shifts window boundaries. Check `<` vs. `<=` and rounding/truncation at
-  numeric limits.
-- **Concurrency, resource lifecycles, and retries:** Unbounded task spawning or missing upstream
-  timeouts lets a slow dependency exhaust workers or connections; error returns that do not cancel
-  and drain child workers leak goroutines/tasks or deadlock unbuffered channels; and retrying
-  non-idempotent operations without reconciling outcome duplicates side effects. Confirm files,
-  connections, locks, timers, and subprocesses close on every return path.
-- **Calibrate against false positives:** Check the repository's declared language and runtime floor
-  (`pyproject.toml`, `go.mod`, `package.json`, `tsconfig.json`) before flagging version-dependent
-  behavior (for example, Go 1.22+ per-iteration loop variables, single-threaded event-loop blocks
-  with no `await` yield point, or mutating a map/dict while iterating a copied key snapshot).
+- **State consistency and partial failure.** Identify the guarantees the system makes when
+  accepting, processing, and completing work. Trace how writes, deletions, interruptions, retries,
+  and concurrent operations affect those guarantees. Determine which changes must be atomic,
+  where temporary inconsistency is acceptable, and how the system detects and recovers from
+  incomplete operations. Flag paths that can lose accepted work, duplicate side effects, expose
+  invalid intermediate states, or report success before the promised outcome is achieved.
+- **Data handling and boundary conditions.** Examine how the implementation handles ownership
+  and mutation of data, missing and empty values, numeric limits, precision, and time. Check
+  whether these behaviors preserve the expectations of callers and the requirements of the
+  system, particularly at boundaries and under unusual but valid inputs.
+- **Concurrency, resource lifecycles, and retries.** Trace how concurrent work is coordinated,
+  bounded, cancelled, and completed. Examine resource ownership and cleanup during normal
+  operation, failure, cancellation, and shutdown. Check how slow or unavailable dependencies
+  affect shared capacity and whether retries can duplicate effects, amplify failures, or leave
+  operations in an uncertain state.
+- **Validate technical assumptions.** When a finding depends on language semantics, runtime
+  behavior, dependency versions, build settings, or platform capabilities, verify the relevant
+  assumptions against the project's supported environment and available evidence. Identify the
+  conditions under which the defect occurs and distinguish confirmed behavior from unresolved
+  uncertainty.
 
 ### C. Why would the tests pass even if the feature or fix were broken?
 - **Tautological or self-seeding assertions:** Flag tests that compute expected output using the
@@ -163,10 +161,14 @@ the caller):
 - **Design doc, ADR, runbook, or postmortem review → verify against codebase:**
   - **Citations and consumer contracts:** Open every cited file, symbol, command, flag, default,
     schema field, and link in the checkout, and inspect named consumers' actual parsers/call sites.
-  - **Design docs and ADRs:** Verify mixed-version compatibility (`expand → migrate → contract`),
-    unseen-consumer handling, lossless per-stage rollback after live writes have landed, and
-    concrete operational signals and falsifiers. Where ADR lifecycle conventions apply, agent-drafted
-    ADRs stay `proposed` and accepted ADRs remain append-only.
+  - **Design documents and architecture decisions.** Evaluate how the design maintains
+    compatibility throughout the transition, including mixed-version operation and consumers
+    outside the team's direct visibility. Examine failure and recovery at each consequential
+    stage. Verify that rollback, forward repair, compensation, or another justified recovery
+    strategy preserves accepted work, required data, and system guarantees. Identify irreversible
+    effects, unresolved risks, and the operational signals that would reveal failure or confirm
+    recovery. Where ADR lifecycle conventions apply, agent-drafted ADRs remain `proposed` and
+    accepted ADRs remain append-only.
   - **Runbooks, postmortems, and service/alert catalog docs:** Walk runbooks as a 3 a.m. responder—a
     missing target preflight check risks mutating the wrong environment, and retrying a timed-out
     mutation without a readback check risks double execution while automation is still running.
@@ -174,9 +176,6 @@ the caller):
     stamps when procedure steps change. For postmortems and catalog records, require evidence for
     root causes, timelines, and data-safety claims, blameless causal framing, owned and verifiable
     follow-ups, and valid cross-links.
-
-After checking any caller-flagged leads, complete one full independent pass across the diff in a
-single turn without manufacturing findings.
 
 ## 4. Focused evidence helper (`repository-investigator`)
 
