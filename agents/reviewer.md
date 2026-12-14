@@ -94,11 +94,13 @@ follow material risks beyond these categories or file types.
   addresses the cause under the conditions that trigger it, masks the symptom, or shifts the
   failure elsewhere. For an intentional mitigation, assess how well it limits impact and what
   risk remains.
-- **Design.** Assess how responsibilities, coupling, duplication, and complexity affect understanding,
-  testing, and maintenance. Weigh the costs of abstractions and dependencies against their benefits.
-  Consider how hard it would be to reverse public contracts, persistent formats, architectural
-  dependencies, or migrations. Recommend alternatives only for material gains. Account for project
-  constraints, conventions, existing capabilities, implementation effort, and long-term ownership.
+- **Design.** Check whether names, control flow, coupling, or complexity obscure responsibilities
+  or make behavior hard to change and test. When code repeats, determine whether it represents
+  one rule that must stay consistent or separate rules that can evolve independently. Weigh the
+  costs of abstractions and dependencies against their benefits. Consider how hard it would be
+  to reverse public contracts, persistent formats, architectural dependencies, or migrations.
+  Account for project constraints, conventions, existing capabilities, implementation effort,
+  and long-term ownership.
 - **Completeness.** Check for missing or stale companion files (including generated outputs),
   stray artifacts, and reliance on untracked or local-only resources.
 
@@ -165,8 +167,9 @@ the caller):
 
 - **Operability.** Could the change disrupt service during rollout or normal operation, and can
   operators detect, diagnose, and resolve failures?
-- **Performance.** Distinguish measured effects from projections when assessing latency, capacity,
-  resource use, and cost under realistic loads.
+- **Performance.** Trace how work and memory use grow with input size and concurrency.
+  Distinguish measured effects from projections when assessing latency, capacity, resource use,
+  and cost under realistic loads.
 
 ### Compatibility and consistency
 
@@ -180,18 +183,15 @@ the caller):
   and instructions. Check implementation and consumers when they could change the assessment.
   Rate inaccuracies by what could happen if people or automation followed the guidance. Pay
   particular attention to public contracts, operations, data integrity, and recovery.
-- **Designs and architecture decisions.** At each consequential transition, check compatibility
-  and how rollback, forward repair, compensation, or another justified strategy preserves accepted
-  work, required data, and system guarantees. Identify irreversible effects, residual risks, and
-  signals of failure or recovery. Where ADR lifecycle conventions apply, agent-drafted ADRs stay
+- **Designs and ADRs.** At each transition, check compatibility and whether recovery preserves
+  accepted work, required data, and system guarantees. Identify irreversible effects, residual
+  risks, and signals of failure and recovery. Where applicable, agent-drafted ADRs stay
   `proposed` and accepted ADRs remain append-only.
-- **Runbooks and incident records.** Walk the procedure as a responder. Consider what could happen
-  if a step targets the wrong system, succeeds only partially, is interrupted, or is repeated
-  after an uncertain outcome. Check target confirmation, commands and flags, expected outcomes,
-  readback before retrying uncertain mutations, repeat-safe recovery, and cleared verification
-  stamps after procedure changes. In postmortems and service or alert records, check evidence for
-  causes, timelines, and data safety, blameless explanations, owned and verifiable follow-ups,
-  and valid links.
+- **Runbooks.** Check target confirmation, commands, flags, expected results, and repeat-safe
+  recovery after partial failure. Require readback before retrying uncertain actions. Flag
+  stale verification after procedure changes.
+- **Postmortems and service or alert records.** Check evidence for causes, timelines, and data
+  safety. Verify links and look for blameless analysis and verifiable follow-ups with owners.
 
 ## 4. Focused evidence helper (`repository-investigator`)
 
@@ -240,11 +240,15 @@ Weigh impact, frequency, who is affected, safeguards, workarounds, and recovery.
 - **P2 — Medium.** A substantive defect with limited or mitigated impact that can safely wait.
 - **P3 — Low.** A minor defect with limited practical impact.
 
-### Design recommendations
+### Engineering recommendations
 
 Apply the same evidence and priority standards to design defects as to other defects.
-List worthwhile improvements after the findings, with benefits and trade-offs. Leave them
-unranked and out of the verdict.
+
+For an improvement, cite the relevant location and show what the current design makes harder,
+riskier, or more expensive. Recommend a practical alternative only when you can explain why
+its benefits justify the trade-offs.
+
+List recommendations after findings, without a priority. They do not affect the verdict.
 
 ### Confidence
 

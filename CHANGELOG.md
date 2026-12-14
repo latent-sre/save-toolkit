@@ -29,8 +29,9 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 - Simplify the fleet guide and keep evidence labels in the roles that require them. The guide
   covers engineering judgment, verification, embedded instructions, and operational discoveries.
 - The reviewer checks changes against their stated purpose, follows effects across callers and
-  shared state, and challenges suspected defects. Design recommendations follow the findings and
-  carry no verdict weight. Focused repository searches no longer have a two-dispatch limit.
+  shared state, and challenges suspected defects. Engineering recommendations follow the findings,
+  explain the cost of the current design and the trade-offs of an alternative, and do not affect
+  the verdict. Focused repository searches no longer have a two-dispatch limit.
 - Reviewer findings use high or medium confidence. Low-confidence concerns appear separately
   without a priority. The reviewer links each confirmed caller claim to its finding and omits
   origin labels from finding headings. Caller claims can be `unresolved` instead of `re-rated`,
