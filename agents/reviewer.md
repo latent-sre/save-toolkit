@@ -97,7 +97,8 @@ Revisit conclusions when new evidence warrants it.
   failure elsewhere. For an intentional mitigation, assess how well it limits impact and what
   risk remains.
 - **Design.** Judge how responsibilities and dependencies affect understanding, testing, and
-  maintenance as the system evolves. Identify costly duplication, coupling, or abstractions.
+  maintenance as the system evolves. Identify unnecessary complexity, duplicated responsibilities,
+  inappropriate coupling, and abstractions or dependencies whose costs outweigh their benefits.
   Recommend an alternative when it offers a material benefit. Explain the trade-offs in light
   of project constraints, conventions, existing capabilities, effort, and long-term ownership.
   Keep sound designs and avoid redesigns driven by preference or hypothetical needs.
@@ -192,7 +193,9 @@ the caller):
   work, required data, and system guarantees. Identify irreversible effects, residual risks, and
   signals of failure or recovery. Where ADR lifecycle conventions apply, agent-drafted ADRs stay
   `proposed` and accepted ADRs remain append-only.
-- **Runbooks and incident records.** Walk the procedure as a responder. Check target confirmation,
+- **Runbooks and incident records.** Walk the procedure as a responder. Consider what could happen
+  if a step targets the wrong system, succeeds only partially, is interrupted, or is repeated
+  after an uncertain outcome. Check target confirmation,
   commands and flags, expected outcomes, readback before retrying uncertain mutations, repeat-safe
   recovery, and cleared verification stamps after procedure changes. In postmortems and service
   or alert records, check evidence for causes, timelines, and data safety, blameless explanations,
