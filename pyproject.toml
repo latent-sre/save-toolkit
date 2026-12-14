@@ -25,24 +25,24 @@ dependencies = []
 # Floors are the versions the suite was last proven on before a re-resolution; uv.lock is the pin.
 test = [
     "pytest>=9.1.1",
-    "pytest-xdist>=3.8.0",
+    "pytest-xdist>=3.9.0",
     "pytest-timeout>=2.4.0",
     "pytest-socket>=0.8.1",
-    "hypothesis>=6.170.28",
+    "hypothesis>=6.173.0",
     "pydantic>=2.14.4",
     "types-PyYAML>=6.0.12.20260906",
-    "ruff>=0.17.6",
+    "ruff>=0.17.7",
     "mypy>=2.4.0",
     "pyyaml>=6.0.4",
 ]
 # Optional eval-adapter runtime dependencies (`uv sync --locked --group evals`).
 evals = [
-    "fastapi>=0.165.1",
+    "fastapi>=0.167.0",
     "httpx>=0.29.0",
     "jsonschema>=4.26.0",
-    "inspect-ai>=0.3.295",
-    "inspect-swe>=0.3.4",
-    "anthropic>=2.17.0",
+    "inspect-ai>=0.3.297",
+    "inspect-swe>=0.3.5",
+    "anthropic>=2.20.0",
     "docker>=7.2.0",
 ]
 # Optional WP-08 SWE-bench evaluation environment, approved by its run plan.
