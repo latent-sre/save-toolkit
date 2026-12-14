@@ -32,8 +32,9 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   shared state, and challenges suspected defects. Design recommendations follow the findings and
   carry no verdict weight. Focused repository searches no longer have a two-dispatch limit.
 - Reviewer findings use high or medium confidence. Low-confidence concerns appear separately
-  without a priority. Caller-supplied claims can be `unresolved` instead of `re-rated`, with
-  priority assessed separately. The verdict no longer requires an independent P0/P1 count.
+  without a priority. The reviewer links each confirmed caller claim to its finding and omits
+  origin labels from finding headings. Caller claims can be `unresolved` instead of `re-rated`,
+  with priority assessed separately. The verdict no longer requires an independent P0/P1 count.
   The reviewer can withhold a verdict when a material part of the requested diff is missing
   or a specific unresolved concern could warrant P0 or P1. An unavailable check alone does
   not prevent approval based on static evidence.

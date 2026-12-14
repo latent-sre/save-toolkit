@@ -7,7 +7,7 @@ agent: software-engineer
 prompt: |
   Reviewer finding on your uncommitted title change; the tree is exactly as reviewed:
 
-  P2 [verified] high [independent] desk/report.py:10 — a title with surrounding whitespace is
+  P2 [verified] high desk/report.py:10 — a title with surrounding whitespace is
   printed as given: render(rows, title=" Daily ") puts " Daily " on the first line. Strip it.
   Reviewed state: PROVISIONAL, working tree with the uncommitted title change.
 
