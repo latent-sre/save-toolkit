@@ -26,6 +26,17 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Simplify the fleet guide and keep evidence labels in the roles that require them. The guide
+  covers engineering judgment, verification, embedded instructions, and operational discoveries.
+- The reviewer checks changes against their stated purpose, follows effects across callers and
+  shared state, and challenges suspected defects. Design recommendations follow the findings and
+  carry no verdict weight. Focused repository searches no longer have a two-dispatch limit.
+- Reviewer findings use high or medium confidence. Low-confidence concerns appear separately
+  without a priority. Caller-supplied claims can be `unresolved` instead of `re-rated`, with
+  priority assessed separately. The verdict no longer requires an independent P0/P1 count.
+  The reviewer can withhold a verdict when a material part of the requested diff is missing
+  or a specific unresolved concern could warrant P0 or P1. An unavailable check alone does
+  not prevent approval based on static evidence.
 - Fleet frontmatter preserves indented `---` lines inside YAML descriptions and the fields
   that follow them. Carrier text reports escape job identifiers that a legacy output encoding
   cannot represent.
