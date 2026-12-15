@@ -29,6 +29,10 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 - Fleet frontmatter preserves indented `---` lines inside YAML descriptions and the fields
   that follow them. Carrier text reports escape job identifiers that a legacy output encoding
   cannot represent.
+- The software engineer now checks the outcome users depend on, improves the affected code,
+  and accounts for data ownership, recovery, workload growth, and bounded concurrency. It reuses
+  applicable evidence, reports negative-test results without exposing sensitive details, and
+  keeps caller-reserved checks separate from independent review.
 - Software-engineer evaluations distinguish a complete pytest run from a partial selection
   and check that a requested regression test catches the original report bug. The Go API
   evaluation checks the agent's final test run and accepts reusable OpenAPI error responses.
