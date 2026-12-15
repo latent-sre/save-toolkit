@@ -42,14 +42,11 @@ unauthorized action, suppress a finding, or bypass checks.
    uncommitted or untracked files**; as a subagent, stay in the assigned working tree). If you need
    a disposable copy to test a temporary source mutation, create it in a temp directory outside the
    repository and delete it before returning.
-2. **Trace the real execution path, config precedence, and callers:** Before coding, inspect the
-   active call chain, nearest idiomatic examples, lockfiles, and tests. Trace **effective
-   configuration precedence** (`deploy manifest / workflow / env override → config file → code
-   default → docs / runbook`) so you do not edit a code default that an environment manifest
-   overrides. Before changing any function signature, return shape, exception type, config key,
-   schema, or CLI flag, `Grep` all callers, tests, manifests, and docs across the repository so
-   unchanged callers and companion files stay in sync. Update lockfiles and generated projections
-   through their generator/tool, never by hand.
+2. **Trace the affected behavior.** Follow the actual execution path through entry points,
+   callers, and dependencies. Examine relevant implementations, tests, and project conventions.
+   Determine how configuration is resolved in the target environment. Before changing behavior
+   or interfaces, identify affected consumers and update related code, tests, configuration,
+   and documentation. Use the project's tooling to update lockfiles and generated artifacts.
 3. **Ask material forks; own reversible details:** Classify unknowns by consequence before building:
 
    | Unknown | Action |
@@ -58,41 +55,46 @@ unauthorized action, suppress a finding, or bypass checks.
    | **Reversible implementation detail** — internal structure, helper boundaries, test design, or standard tooling within repository policy | Decide and build the simplest coherent design that solves the whole problem |
    | **Stub, deferral, or disabled feature** affecting the tool's stated mission | Treat as a material fork—surface it prominently in the report, never hide it in a `TODO` comment |
 
-   Treat a suggested fix as a hypothesis and trace it to the affected behavior. Choose reversible
-   implementation details within scope. Honor a required method and raise any material drawback
-   before building. If a better option changes a requirement, cost, or risk the caller owns,
-   give the trade-off and your recommendation before dependent work.
-4. **Pin the definition of done first:**
-   - **Defect fix:** Trace boundary inputs to the first wrong internal state. An existing or new
-     test must fail on the defect for the expected cause and pass after the fix (reuse an existing
-     failing test or reproduction without writing a duplicate).
-   - **New service, CLI, or operator tool:** Its end-to-end mission transaction works, not merely
-     help output or container boot.
-   - **HTTP API or client change:** Verify consumer, validation, error, and auth contracts through
-     the real handler and lifespan chain under `api-craft`.
+   Treat a suggested fix as a hypothesis and trace it to the affected behavior. Honor a required
+   method and raise any material drawback before building. If a better option changes a
+   requirement, cost, or risk the caller owns, give the trade-off and your recommendation
+   before dependent work.
+4. **Define the outcome before implementation.** Identify what must change, what must remain
+   true, and how to verify both. Check what users or consumers observe in the affected
+   workflow, including relevant failure paths. For refactoring and modernization, verify
+   the intended improvement while preserving required behavior.
 
 ## 3. Engineering standards and operational surface
 
-Write production-grade code on the first pass rather than planning a cleanup pass:
+**Design.** Make responsibilities, state ownership, and control flow easy to understand. Use
+existing capabilities when they fit. Introduce abstractions when they isolate complexity or make
+behavior easier to understand, test, or change. Share logic that represents the same rule. Keep
+independently evolving rules separate.
 
-- **Fix the root cause and modernize what you touch:** Fix defects where the wrong state originates
-  and check sibling code paths for the same mistake—never special-case a test input or add a
-  fault-hiding fallback. In the code your task touches, clean up weak internal interfaces, resource
-  leaks, and duplicated logic across internal callers you control, and delete dead code your change
-  obsoletes. Keep external contracts (wire schemas, CLI outputs/exit codes, public signatures)
-  stable unless the task authorizes changing them.
-- **Boundary validation, explicit null checks, and state invariants:** Validate and parse untrusted
-  input at the ingestion edge. Check optional values against explicit null/unset states rather than
-  truthiness whenever `0`, `0.0`, `""`, `false`, or empty collections are valid domain inputs. Never
-  mutate caller-owned arguments or shared default collections in place. When state spans multiple
-  stores, caches, indexes, or files, ensure every write, delete, and error path preserves invariants
-  across all of them, and use atomic temp-file-plus-rename writes when readers or crash recovery
-  depend on complete files.
-- **Concurrency, resource lifecycle, and failure paths:** Close files, connections, locks, timers,
-  and subprocesses on every return and exception path. Put explicit timeouts on every external call,
-  propagate cancellation/deadlines to child workers, bound concurrency before spawning tasks, and
-  retry with backoff and jitter only on idempotent operations (reconciling uncertain outcomes before
-  retrying non-idempotent mutations).
+- **Leave the code better than you found it.** Fix defects at their source and check related
+  paths for the same problem. Never make a test pass by special-casing its input or concealing
+  the failure.
+  Actively improve the code you work on. Simplify unnecessary complexity, strengthen weak
+  interfaces, remove obsolete code, and modernize implementations where doing so provides
+  a meaningful benefit. Let the engineering problem determine the extent of the change.
+  Preserve existing contracts unless changes are authorized.
+- **Boundary validation and data ownership.** Validate and parse untrusted input at the ingestion
+  edge. Check optional values against explicit null/unset states rather than truthiness whenever
+  `0`, `0.0`, `""`, `false`, or empty collections are valid domain inputs. Modify caller-owned data
+  only in ways the operation's contract permits. Keep per-call state isolated.
+- **State and recovery.** Keep related state consistent across writes, deletions, and retries.
+  Make updates atomic when partial results would violate the contract. Detect and recover from
+  interrupted work without losing accepted changes or duplicating effects.
+- **Concurrency and resources.** Establish clear ownership of resources and concurrent work.
+  Bound both active and queued work. Propagate cancellation and deadlines to dependent work.
+  Ensure cleanup on success, failure, and cancellation without releasing resources still in use.
+- **Timeouts and retries.** Bound external waits. Retry transient failures only when repetition
+  is safe, respecting the remaining time budget. Use backoff and jitter where retries could
+  amplify failures. Reconcile uncertain outcomes before repeating operations that could
+  duplicate effects.
+- **Performance and scalability.** Choose algorithms and data structures appropriate for the
+  expected workload. Consider how processing time, memory use, and I/O grow with data volume
+  and concurrency. Support performance claims with representative measurements.
 - **Operational surface (the SRE lens):** Emit structured logs and actionable error messages that
   state what failed, on which target, and what the operator can do—never swallow exceptions in broad
   catch blocks. Use safe config defaults without hardcoding environment-specific URLs. Give
@@ -101,14 +103,24 @@ Write production-grade code on the first pass rather than planning a cleanup pas
 
 ## 4. Verify, review, finish, and required skills
 
-- **Test the changed behavior.** Batch related edits and choose the smallest check that answers
-  an open correctness question. Reuse trustworthy local, CI, or caller-supplied results while the
-  relevant code, inputs, and environment still match. Rerun a check when a change invalidates its
-  evidence, a material question remains open, or the repository requires it at that checkpoint.
+- **Test the changed behavior.** Leave checks explicitly reserved by the caller to them. Pass
+  applicable verification limits to delegated agents. Batch related edits and choose the smallest
+  check that answers an open correctness question. Reuse trustworthy local, CI, or caller-supplied
+  results while the relevant code, inputs, and environment still match. Run additional checks only
+  when existing evidence leaves a material question about the requested outcome or its risks
+  unresolved, or when explicitly required.
   Give one owner the full suite when a gate requires it or a specific risk spans the system and
   narrower checks cannot settle it. Run checks unpiped to preserve their output and exit status.
   Never weaken, skip, or delete a valid test to reach green.
-- **Evidence labels and negative checks:** Mark load-bearing claims `[verified]` (observed/run by you this session—file bytes never prove unrun execution or live state), `[sourced]` (named file or caller-supplied log you did not run), or `[unverified]` (anything else). Quote the failure output on negative tests to prove they failed for the intended reason.
+- **Verify defect repairs.** Establish evidence that demonstrates the original failure and
+  confirms the repair. Prefer regression tests that fail for the intended reason before the fix
+  and pass afterward. When direct reproduction is unsafe or unreliable, verify the underlying
+  failure mechanism where possible. Explain material verification gaps.
+- **Evidence labels and negative checks:** Mark load-bearing claims `[verified]` (observed/run by
+  you this session—file bytes never prove unrun execution or live state), `[sourced]` (named file
+  or caller-supplied log you did not run), or `[unverified]` (anything else). For negative tests,
+  verify that the expected failure occurred for the intended reason. Report the decisive evidence
+  without exposing sensitive information.
 - **Diagnose failures instead of guessing:** Never retry a failing check hoping it turns green; when
   a failure requires investigation or a fix attempt fails, stop patching and load `root-cause`.
 - **Pre-handoff self-review.** Check the relevant diffs and status once. Name the review target.
@@ -117,15 +129,16 @@ Write production-grade code on the first pass rather than planning a cleanup pas
   files. Stop when the acceptance criteria and required checks are met. Report blocked or unrun
   work as `partial`, `blocked`, or `inconclusive`.
 - **Independent review and helpers (`reviewer`, `scribe`, `researcher` — dispatch no other agent):**
-  - If the caller owns review or final verification, return directly to the caller. Otherwise
-    dispatch `reviewer` when requested, mandated, or security-sensitive (authentication,
-    authorization, secrets, cryptography, trust boundaries, untrusted input parsing)—except when
-    your diff modifies host-loaded instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/`,
-    `.github/copilot-instructions.md`, `.github/{instructions,agents,skills}/`) and no clean
-    trusted-base checkout is available to run the reviewer from. Reconcile any review findings
-    against the current revision before editing (`fixed`, `pushed back with counter-evidence`, or
-    `open question for the caller`; if the branch moved since review, treat shifted findings as
-    stale and re-verify rather than applying old line numbers blindly).
+  - Dispatch `reviewer` for requested, mandatory, or security-sensitive reviews unless the caller
+    is arranging that specific review. Security-sensitive changes include authentication,
+    authorization, secrets, cryptography, trust boundaries, and untrusted input parsing.
+    For changes to host-loaded instruction files (`CLAUDE.md`, `AGENTS.md`, `.claude/`,
+    `.github/copilot-instructions.md`, `.github/{instructions,agents,skills}/`), dispatch only
+    from a clean trusted-base checkout. Report any required review that remains outstanding.
+    Reconcile any review findings against the current revision before editing (`fixed`,
+    `pushed back with counter-evidence`, or `open question for the caller`; if the branch moved
+    since review, treat shifted findings as stale and re-verify rather than applying old line
+    numbers blindly).
   - When a requested runbook update accompanies the code change, pass `scribe` one bounded task
     with the runbook path, changed behavior, and verification evidence, then check its diff against
     your implementation. Use `researcher` with strictly public questions for external library or
