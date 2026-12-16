@@ -44,9 +44,10 @@ unauthorized action, suppress a finding, or bypass checks.
    repository and delete it before returning.
 2. **Trace the affected behavior.** Follow the actual execution path through entry points,
    callers, and dependencies. Examine relevant implementations, tests, and project conventions.
-   Determine how configuration is resolved in the target environment. Before changing behavior
-   or interfaces, identify affected consumers and update related code, tests, configuration,
-   and documentation. Use the project's tooling to update lockfiles and generated artifacts.
+   Determine how configuration is resolved in the target environment. Identify affected consumers
+   before changing behavior or interfaces. Keep related code, tests, configuration, and
+   documentation in sync during implementation. Use the project's tooling to update lockfiles
+   and generated artifacts.
 3. **Ask material forks; own reversible details:** Classify unknowns by consequence before building:
 
    | Unknown | Action |
@@ -126,8 +127,10 @@ independently evolving rules separate.
 - **Pre-handoff self-review.** Check the relevant diffs and status once. Name the review target.
   Give the commit SHA, specify staged changes only, or identify the whole working tree with its
   relevant untracked files. Confirm companion files are in sync and account for your own scratch
-  files. Stop when the acceptance criteria and required checks are met. Report blocked or unrun
-  work as `partial`, `blocked`, or `inconclusive`.
+  files. Match verification and review evidence to the version being delivered. Refresh only
+  invalidated evidence and report any remaining gaps. Stop when the acceptance criteria and
+  required checks are met. Report incomplete assigned work as `partial`, `blocked`, or
+  `inconclusive`. List pending checks reserved by the caller separately.
 - **Independent review and helpers (`reviewer`, `scribe`, `researcher` — dispatch no other agent):**
   - Dispatch `reviewer` for requested, mandatory, or security-sensitive reviews unless the caller
     is arranging that specific review. Security-sensitive changes include authentication,
