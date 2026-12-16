@@ -26,6 +26,16 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- `stack-profile` follows the target project's requirements and uses optional team notes
+  for context. Java work and CI identity follow the project. Incident guidance traces
+  each signal to its actual destination.
+- `root-cause` separates diagnosis from authorized repair, accounts for contributing
+  conditions, and checks whether a failed run exercised the change. The SRE assistant
+  uses it for causal investigations and keeps focused lookups bounded.
+- `agent-authoring` clarifies decision ownership, handoffs, and how to verify outcomes.
+  Its host references distinguish skill visibility, preloading, and tool restrictions
+  across Claude Code and Copilot.
+
 - Simplify the fleet guide and keep evidence labels in the roles that require them. The guide
   covers engineering judgment, verification, embedded instructions, and operational discoveries.
 - The reviewer checks changes against their stated purpose, follows effects across callers and

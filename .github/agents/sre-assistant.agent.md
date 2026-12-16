@@ -128,6 +128,7 @@ Apply the lenses that match the symptom and surface:
 Load the matching skill via `Skill` (or read its linked file directly when `Skill` is unavailable on
 the host) before doing that part of the task, loading only the specific reference needed:
 
+- [root-cause](../skills/root-cause/SKILL.md) — for causal investigations only. Stay read-only and keep the assigned scope and return format.
 - [obs-analysis](../skills/obs-analysis/SKILL.md) — before writing or interpreting log, metric, trace, or synthetic queries
 - [grafana](../skills/grafana/SKILL.md) — before reading Grafana dashboards, panels, alert state, silences, or visuals (`references/dashboard-reading.md` before browser/visual checks; `references/command-access.md` before running `grafana_read.py` / `grafana_read.ps1`)
 - [operational-docs](../skills/operational-docs/SKILL.md) — for owner, pager, or dependency lookups from service and alert cards

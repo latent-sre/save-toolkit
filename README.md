@@ -47,7 +47,8 @@ The sole agent exception covers [Grafana writes explicitly requested of `observa
 
 ## Set up
 
-Adapt the [stack profile](skills/stack-profile/SKILL.md) as needed. The incident advisor reads
+The [stack profile](skills/stack-profile/SKILL.md) starts with the target project. Adapt the optional
+[team notes](skills/stack-profile/references/team-context.md) for your environment. The incident advisor reads
 [service cards and runbooks](skills/incident-investigation/SKILL.md#establish-context-while-advising-anchor-and-read) from your team’s knowledge repository.
 
 For Grafana reads, set `GRAFANA_URL` (HTTPS origin), `GRAFANA_ORG_ID`, and `GRAFANA_SA_TOKEN`

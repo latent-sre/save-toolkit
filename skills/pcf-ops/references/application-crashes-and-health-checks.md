@@ -35,7 +35,7 @@ Foundation-specific limits remain unconfirmed until observed on the target found
 A separate management actuator port can stay healthy while the main app listener fails; check the
 main port. Putting a dependency check inside liveness turns a dependency outage into a restart loop.
 For cut-off requests during shutdown, compare `spring.lifecycle.timeout-per-shutdown-phase` with the
-platform stop grace period. Java source changes stay with the application owner.
+platform stop grace period. Route code fixes according to the project’s ownership and task scope.
 
 ## JVM memory sizing (Java buildpack)
 

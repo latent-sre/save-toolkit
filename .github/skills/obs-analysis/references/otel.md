@@ -46,9 +46,9 @@ before treating an empty stable-name query as zero traffic:
 
 ## SDK instrumentation and tail sampling
 
-Installs, agent flags, and app code belong to `software-engineer` or the application owner (under
-`stack-profile`, Java source remains with the application owner; check Spring Boot build/buildpack
-configs for duplicate PCF `-javaagent` injection).
+Route installs, agent flags, and app code to `software-engineer` or the application owner
+according to project responsibilities. Check Spring Boot build and buildpack configuration
+for duplicate PCF `-javaagent` injection.
 
 1. **Resource identity:** Emit `service.name`, `service.version`, and `deployment.environment.name`
    (replaces deprecated `deployment.environment`, stable in v1.41.0; values `development`,

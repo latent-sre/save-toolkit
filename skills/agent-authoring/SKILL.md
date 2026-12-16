@@ -1,37 +1,50 @@
 ---
 name: agent-authoring
 description: >-
-  Use when writing or repairing prompts, agents, skills, tool descriptions, graders, or agent
-  workflow graphs and handoffs. Covers missed skill selection, wrong tool choices, bounded
-  evaluation loops (Loop Engineering), and reviews of an agent’s tool authority.
+  Write or repair prompts, agents, skills, tool descriptions, graders, workflow graphs, and
+  handoffs. Diagnose missed triggers and wrong tool choices, review agent authority, or
+  design bounded evaluation loops.
 ---
 
 # Agent authoring
 
-Start with the user’s request. Define inputs, desired results, and permitted actions. Use
-supplied examples and corrections. Preserve intent in edits. Ask only when the answer would
-change the instructions.
+Start with the user's request, examples, and corrections. Define the inputs, intended result,
+and how to recognize completion. State which decisions the agent owns, what it may do, and
+when it needs clarification or approval. Preserve the user's intent when editing. Ask about
+missing information only when the answer would change the guidance.
 
 ## Write for the decision
 
-Pair conditions with actions. For meeting notes, write “List agreed actions, owners, and due dates.
-Leave unstated fields blank.” Use templates for fields, tables for branches, and steps for dependencies.
-Leave valid methods open. Explain a failure’s cause or a trade-off when it changes the choice.
+Keep instructions that change a decision, protect a requirement, or prevent a meaningful
+mistake. Explain trade-offs that affect the choice. Leave valid methods open unless
+correctness, safety, or compatibility depends on a specific procedure.
 
-Describe when to call a tool, its inputs, and what it returns or changes. Use tested helpers
-for fragile steps.
+Pair conditions with actions. For meeting notes, write “List agreed actions, owners, and
+due dates. Leave unstated fields blank.” Use templates for fields, tables for branches,
+and steps for dependencies.
 
-For handoffs, state the task, permissions, and expected return. Keep shared rules in one place.
-Check that helpers receive them or can open their source. For paused or parallel work, specify
-saved state, required results, who handles partial returns, and when to stop.
+Describe when to call each tool, its inputs, and what it returns or changes. Use tested
+helpers for fragile steps.
+
+For a handoff, give the helper its task, permissions, and expected return. Pass required
+constraints directly or tell the helper which accessible guidance to read before acting.
+For paused or parallel work, specify saved state, required results, who handles partial
+returns, and when to stop.
 
 ## Repair the part that failed
 
-- **Routing.** Check eligibility. Try a request for each competing agent or skill description.
-- **Wrong tool.** Check visible schemas and grants. Test both intents with both inert tools.
-- **Wrong decision.** Look for missing facts, ambiguous conditions, or conflicting instructions. Replay the case.
-- **Bad arguments or output.** Clarify arguments and validate the fields the consumer needs.
-- **Missed or unintended action.** Enforce the rule wherever the effect can occur. Confirm the outcome before retrying.
+- **Routing.** Check eligibility and discovery. Try requests that distinguish competing
+  agents or skills, including a nearby request that should skip this one.
+- **Wrong tool.** Check visible schemas and grants. Offer inert versions of the competing
+  tools together and observe which one handles each intent.
+- **Wrong decision.** Trace missing facts, ambiguous conditions, or conflicting instructions.
+  Check a behavioral repair against the original request and a similar one that calls for
+  a different decision. Inspection usually suffices for wording alone.
+- **Bad arguments or output.** Clarify inputs and validate the fields the consumer needs.
+- **Missed action.** Trace where execution stopped. Check whether the intended effect
+  occurred before retrying to avoid duplicating it.
+- **Unintended action.** Identify what allowed the action and enforce the permission
+  boundary on every path that can produce the effect.
 - **Wrong grade.** Check a valid answer and a near miss. Fix a faulty grader before tuning the agent.
 
 ## When the task needs more detail

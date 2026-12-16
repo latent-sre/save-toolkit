@@ -66,10 +66,9 @@ toolkit's evals and examples are never incident facts. Knowledge is `[sourced]`:
 candidate to test, a runbook step is a recommendation you classify, and nothing there is permission
 to execute.
 
-If the service card does not say where its logs and metrics live, load `stack-profile` (its
-observability reference) once: Apps Manager, Grafana, Splunk, and PCF App Metrics lead, and the search you name must
-be in the dialect the team actually queries. For GCP, load `gcp-ops` for the named service's
-console path and the relevant observability skill for its query dialect.
+If a signal's destination is missing or uncertain, use `stack-profile` to trace it from service
+configuration or a dashboard data source. If needed, tell the responder what to check. Use
+`obs-analysis` for the confirmed backend's query language and `gcp-ops` for GCP console paths.
 
 ## While impact is unresolved — a short opening and one board
 
@@ -332,7 +331,7 @@ does not need a discovery or access-check call before dispatch.
 | External synthetic failure, alert storm, or a Moogsoft Situation | `obs-analysis` (`thousandeyes` and `moogsoft` references) |
 | Deeper causal method once the symptom is confirmed | `root-cause` |
 | Grafana dashboard interpretation, alert-rule state, or a temporary silence | `grafana`; live Grafana changes belong to `observability-engineer` |
-| Which backend serves which signal, and query dialect | `stack-profile` |
+| Locate a signal and choose its query language | `stack-profile` for the destination, `obs-analysis` for the query |
 
 ## Handover and after
 

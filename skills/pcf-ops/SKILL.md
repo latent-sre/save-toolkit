@@ -11,16 +11,16 @@ argument-hint: "[the app, platform symptom, or deploy/rollback plan]"
 
 # PCF / TAS operations and deploy planning (cf CLI v8)
 
-Our apps run on PCF (VMware TAS / Elastic Application Runtime). Stay on the application side:
-observe the app, distinguish app faults from platform-wide symptoms, and prepare deploy, scale, or
-rollback plans. Never operate foundation internals (BOSH, Ops Manager, Diego cells, Gorouter,
+Stay on the application side of PCF (VMware TAS / Elastic Application Runtime). Observe the app,
+distinguish app faults from platform-wide symptoms, and prepare deploy, scale, or rollback
+plans. Never operate foundation internals (BOSH, Ops Manager, Diego cells, Gorouter,
 CredHub/UAA), and **never execute state-changing commands** — a human release owner runs them after
 approval under `production-change-gate`.
 
 ## First look (Apps Manager & `cf` v8)
 
-The team works primarily in Apps Manager; `cf` v8 is the equivalent where installed. Confirm the
-target foundation, org, and space before reading any app data.
+Confirm the target foundation, org, and space before reading app data. Use Apps Manager
+or an authorized `cf` v8 equivalent.
 
 | Question | Apps Manager | `cf` equivalent |
 |---|---|---|
@@ -34,7 +34,8 @@ target foundation, org, and space before reading any app data.
   authentication usernames before returning output. Ask the human for Apps Manager views or sanitized
   excerpts when CLI access or output protection is unavailable.
 - `cf logs --recent` and Apps Manager **Logs** pull from Log Cache (capped at ~1,000 lines and pruned
-  by memory, not time). Record the interval actually covered, and use **Splunk** (`obs-analysis`) for history.
+  by memory, not time). Record the interval actually covered. For older logs, locate the app's
+  configured backend with `stack-profile` and use `obs-analysis` for queries.
 - A crash/OOM, restage, scale, or `audit.app.update` / `droplet.create` in **Overview** events or
   **Application > Revisions** (`cf revisions <app>`) at onset is the first change lead to check.
 
@@ -52,7 +53,8 @@ target foundation, org, and space before reading any app data.
   credentials). A human captures and sanitizes only the smallest needed excerpt outside agent context.
 - Treat `cf ssh` (including database port-forwarding) as privileged Tier-2/3 shell access, never
   read-only triage; hand the human release owner the exact target, purpose, and exit/rollback plan.
-- For CPU or memory over time (since `cf curl` is instantaneous), use **PCF App Metrics** or Grafana.
+- For CPU or memory trends, check the app's metrics history in a configured source such as
+  PCF App Metrics or Grafana. A `cf curl` snapshot only shows current usage.
 
 ## App-side vs. platform-side escalation
 

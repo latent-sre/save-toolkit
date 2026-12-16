@@ -1,7 +1,8 @@
 # Cloud Foundry → Cloud Run — the concept map and its traps
 
 Check Google's [migration recipe](https://docs.cloud.google.com/run/docs/migrate/cloud-foundry/migrate-from-cloud-foundry-to-cloud-run)
-against the workload (`stack-profile` owns landing-runtime and platform-boundary decisions).
+against the workload. Use `stack-profile` to check the project's runtime requirements,
+approved migration target, and responsibility for platform changes.
 
 ## Eligibility first
 
