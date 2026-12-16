@@ -46,6 +46,10 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   and accounts for data ownership, recovery, workload growth, and bounded concurrency. It reuses
   applicable evidence, reports negative-test results without exposing sensitive details, and
   keeps caller-reserved checks separate from independent review.
+- The software engineer identifies affected consumers before changing behavior or interfaces
+  and updates related files during implementation. At handoff, it checks that verification and
+  review evidence still covers the delivered version. It reports pending checks reserved by the
+  caller separately from unfinished work assigned to the engineer.
 - Software-engineer evaluations distinguish a complete pytest run from a partial selection
   and check that a requested regression test catches the original report bug. The Go API
   evaluation checks the agent's final test run and accepts reusable OpenAPI error responses.
