@@ -5,8 +5,8 @@ description: >-
   revisions, gcloud logging reads, what-changed correlation against revision deploys, and the
   project-vs-platform boundary. Triggers: 'the Cloud Run service is 503ing', 'read the GCP logs',
   'container failed to listen on PORT', 'roll back the Cloud Run service to the previous
-  revision'. Related owners: `stack-profile` (boundary and runtime decisions), obs-analysis
-  (log-query dialects), pcf-ops (the PCF side while both runtimes coexist).
+  revision'. Use stack-profile to identify runtime and ownership constraints, obs-analysis
+  for log queries, and pcf-ops for the PCF side of a migration.
 compatibility: Requires read access to the target Cloud Run service and logs; use Cloud Console or an installed gcloud CLI
 argument-hint: "[the GCP service or symptom]"
 ---

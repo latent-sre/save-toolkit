@@ -19,9 +19,10 @@
 
 ## Credentials and effective scope
 
-Installed Grafana CLIs, SDKs, or MCP servers grant no authority unless `stack-profile` records them
-(`sre-assistant` uses [command-access](./command-access.md)). Never use `grafana/mcp-grafana`
-patch-mode `update_dashboard` on Classic/V1 (sends `overwrite: true`). Auth uses
+Use only tools and operations authorized for the role and target. Installation or a profile
+entry grants no access. For `sre-assistant`, follow [command access](./command-access.md).
+Never use `grafana/mcp-grafana` patch-mode `update_dashboard` on Classic/V1 (sends
+`overwrite: true`). Auth uses
 `$GRAFANA_URL`/`$GRAFANA_SA_TOKEN` at call time; never log tokens. Check
 `GET /api/access-control/user/permissions` and confirm folder-scoped read, write, and rollback
 grants before creating (empty search without `dashboards:read` != empty instance).

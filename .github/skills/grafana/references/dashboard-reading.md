@@ -15,8 +15,8 @@ for JSON schema details and [HTTP API change loop](./http-api.md#dashboard-chang
 
 ## Dashboard design
 
-Design-only requests need no live access or change workflow (`observability-engineer` implements;
-`stack-profile` owns stack choices, `obs-analysis` owns query/SLO semantics).
+Design-only requests need no live access or change workflow. Use `stack-profile` to identify
+data sources and `obs-analysis` for query and SLO semantics. `observability-engineer` implements.
 
 - Distinguish no traffic, zero, missing telemetry, and query failure; never fill an error ratio or
   numerator with `or vector(0)` or null-to-zero. For scrape presence, use

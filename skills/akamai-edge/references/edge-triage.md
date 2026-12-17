@@ -53,7 +53,8 @@ Diagnostics or origin logs before attributing load or latency to origin.
 
 ## DataStream 2 — sustained and fleet-wide evidence
 
-Resolve the log destination from `stack-profile`'s edge row; do not invent an index. Key fields:
+Confirm the stream's destination from its delivery configuration or service record. If it is
+unknown, use `stack-profile` to trace the route before naming an index. Key fields:
 
 - `cacheStatus` — `0` means absent from the reporting cache; `1` means present. Use `breadcrumbs`,
   where enabled, to identify upstream hops (`c` for cache parent, `o` for origin).

@@ -16,9 +16,11 @@ An ordinary delegate inherits a filtered tool pool when `tools` is omitted. It c
 `claude --agent` coordinator can restrict children with `Agent(worker)`. Delegates ignore
 the parenthesized names. [Subagent capabilities](https://code.claude.com/docs/en/sub-agents#control-subagent-capabilities)
 
-Claude ignores `hooks`, `mcpServers`, `permissionMode`, and `initialPrompt` in plugin agents. Put
-plugin-wide hooks in `hooks/hooks.json` and servers in `.mcp.json`. Use a project or personal
-agent definition for agent-scoped hooks or servers. [Plugin agent fields](https://code.claude.com/docs/en/plugins/components#frontmatter-fields-in-plugin-agents)
+Claude ignores `hooks`, `mcpServers`, `permissionMode`, and `initialPrompt` in plugin agents.
+Use `hooks/hooks.json` and `.mcp.json` for plugin-wide setup, or a project or personal agent
+for agent-scoped hooks or servers. Validate plugin frontmatter before relying on a tool
+restriction. An agent with malformed YAML can still load with its fields ignored.
+[Plugin agent fields](https://code.claude.com/docs/en/plugins/components#frontmatter-fields-in-plugin-agents)
 
 ## Choose where a skill runs
 
@@ -27,9 +29,10 @@ agent definition for agent-scoped hooks or servers. [Plugin agent fields](https:
 - A conversation fork inherits the parent’s history, system prompt, and tools. For a read-only
   lookup from a write-enabled session, pass the relevant decisions to the restricted helper.
   [Conversation forks](https://code.claude.com/docs/en/sub-agents#how-forks-differ-from-other-subagents)
-- A named agent’s `skills` field preloads guidance at startup. Its delegation message supplies
-  the task. [Skill preloading](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents)
+- A named agent's `skills` field preloads eligible skills at startup. Pass the task and
+  any required context in the delegation message. [Skill preloading](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents)
 
-`user-invocable: false` hides a background skill from the slash menu. `disable-model-invocation: true`
-reserves it for explicit invocation. For a missed trigger, check the skill listing, invocation
-settings, and discovery budget. [Invocation controls](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill)
+`user-invocable: false` hides the skill from the menu and prevents direct slash invocation.
+`disable-model-invocation: true` reserves it for explicit invocation and blocks preloading.
+For a missed trigger, check invocation settings and whether the skill listing included the
+description. A crowded listing can retain the name alone. [Invocation controls](https://code.claude.com/docs/en/skills#control-who-invokes-a-skill)
