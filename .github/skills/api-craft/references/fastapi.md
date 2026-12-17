@@ -1,10 +1,11 @@
-# FastAPI and Go HTTP services
+# FastAPI and SQLAlchemy
 
-Read locked framework, Pydantic, Starlette, SQLAlchemy, and Go versions from manifests (`uv.lock`,
-`go.mod`) before editing.
+Check the project's FastAPI, Pydantic, Starlette, and SQLAlchemy versions before editing.
 
-## FastAPI & Starlette
-
+- **OpenAPI.** Check custom operation IDs (`generate_unique_id_function`), generic page model
+  names, and `separate_input_output_schemas`. In Pydantic v2, a nullable field without a
+  default is still required. If a streaming route emits `itemSchema` in a 3.1 document,
+  verify that the client generator preserves the event type.
 - **Handlers & routing:** A returned `Response` bypasses response-model validation/serialization. Attach
   auth dependencies to protected routers and enforce object/collection authorization in handlers. Map
   Starlette `HTTPException` (including 404/405), `RequestValidationError`, and unexpected errors to
@@ -21,22 +22,10 @@ Read locked framework, Pydantic, Starlette, SQLAlchemy, and Go versions from man
   PostgreSQL uses `postgresql+psycopg` (psycopg 3, sync or async); SQL Server uses sync
   `mssql+mssqlpython` (SQLAlchemy 2.1, off the event loop, no ODBC manager needed) or async
   `mssql+aioodbc` (requires Microsoft's host ODBC driver).
-- **Tests:** `with TestClient(app) as client:` and `schemathesis.openapi.from_asgi(schema_path, app)` /
-  `from_dict(app.openapi())` execute `lifespan` automatically (do not wrap Schemathesis inside
-  `TestClient` or `LifespanManager`). Bare `TestClient(app)` and HTTPX `ASGITransport` skip `lifespan`
-  unless wrapped in `asgi_lifespan.LifespanManager`. On FastAPI/Pydantic upgrades, test omitted booleans,
-  empty scalar forms, and unselected files.
-
-## Go HTTP services
-
-- **Timeouts & lifecycle:** A zero `http.Server` has no timeouts — always configure `ReadHeaderTimeout`,
-  `ReadTimeout`, `WriteTimeout`, and `IdleTimeout` (with per-response write deadlines for streaming
-  handlers) and verify header timeouts against a live `httptest`/serving listener. Use
-  `signal.NotifyContext` with deadline-bounded `srv.Shutdown`.
-- **Middleware & CSRF:** Preserve the repo's router/framework; `http.CrossOriginProtection` requires
-  Go 1.25+. Enforce authentication, authorization, and browser protections across the full handler chain,
-  including routes mounted outside framework middleware.
-- **Databases:** With PostgreSQL `pgx`/`pgxpool`, propagate request context cancellation and bound pool
-  size. With SQL Server `github.com/microsoft/go-mssqldb` (no ODBC needed), configure TLS encryption and
-  certificate verification explicitly, and bound `database/sql` open/idle connections and lifetime.
-  (`sqlc` supports PostgreSQL, not SQL Server.)
+- **Tests.** Verify initialization when tests depend on startup resources.
+  `with TestClient(app) as client:` and `schemathesis.openapi.from_asgi(schema_path, app)`
+  each manage lifespan. Avoid wrapping either in a second lifespan manager.
+  `schemathesis.openapi.from_dict(app.openapi())` loads only the schema. Bare `TestClient(app)`
+  and HTTPX `ASGITransport` skip lifespan. With HTTPX, use `asgi_lifespan.LifespanManager`
+  when needed. On FastAPI or Pydantic upgrades, test omitted booleans, empty scalar forms,
+  and unselected files.
