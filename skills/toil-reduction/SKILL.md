@@ -19,15 +19,14 @@ conversation. Route operational runbooks, postmortems and knowledge records to `
 `software-engineer` or the owning team implements the design. Use `production-change-gate` to
 prepare live changes for execution by the human release owner or protected automation.
 
-## Entry mode: evidence vs. interview
+## Resolve decision-changing gaps
 
-- **Evidence mode (default):** Records or an assessment packet are supplied — assess from them and
-  label gaps; ask nothing.
-- **Interview mode:** Only when a human invokes this directly with thin inputs (no frequency,
-  effort, or ownership) and answers change the recommendation, ask **one batched round** from the
-  bank below — only unsettled decision-changing aspects, accepting ranges/`"unknown"` — then wait
-  before assessing. Dispatched agents never interview directly: return missing evidence to the caller
-  with relevant bank questions attached.
+Start with the available evidence. Check records for missing facts that could change the
+recommendation or estimated benefit. When working directly with a human, group focused
+questions where useful and accept ranges or unknowns. Delegated agents return unresolved
+questions to their caller. Continue independent analysis and make uncertainty explicit.
+
+Use the following questions as needed.
 
 | Aspect | Question bank |
 |---|---|
@@ -47,6 +46,10 @@ Trace **trigger -> manual steps -> judgment/access -> result -> reason it recurs
 representative natural-cycle window (monthly/release/seasonal; otherwise mark baseline partial).
 Name teams, service/env, dates, and coverage gaps.
 
+Classify each activity. Separate repetitive operational toil from work the owner accepts,
+administrative overhead, and work that creates lasting value. Identify what can be eliminated,
+simplified, delegated, or automated while preserving essential judgment and controls.
+
 - **One occurrence = one distinct intervention:** Duplicate records for the same event (ticket +
   page + runbook row for one restart) count **once**; report total human effort per window.
 - **Unknown baseline:** Never invent numbers from vague claims ("happens often"); keep baseline and
@@ -58,10 +61,13 @@ Name teams, service/env, dates, and coverage gaps.
 ## Compare options and economics
 
 Weigh **elimination, cause correction, simplification, bounded self-service, automation, and explicit
-acceptance** (acceptance names owner, accepted residual effort/window, and revisit trigger). Human
-reliability policy outranks external toil percentages. Count handling, interruptions, rework,
-approvals, build/test/migration/training cost, and residual + ongoing maintenance across **all**
-teams (transferred dev maintenance reduces savings):
+acceptance** (name the owner, accepted residual effort per window, and revisit trigger).
+Human reliability policy outranks external toil percentages.
+
+Measure human effort across all teams separately from elapsed time. Count each person's
+handling, interruptions, approvals, exceptions, and rework once, including concurrent work.
+Use consistent person-time units. Include implementation, testing, migration, and adoption
+in one-time effort. Include residual handling and ongoing maintenance wherever they land.
 
 ```text
 baseline effort = occurrences per window * effort per occurrence
@@ -72,9 +78,9 @@ break-even windows = one-time effort / positive net effort saved per window
 - If `net effort saved <= 0` (zero/negative), there is **no positive time-saving break-even**
   (`null`); favor simplification/acceptance unless an independently evidenced safety benefit
   justifies a human tradeoff.
-- Label unmeasured projections `estimated` (never `measured`/approved); adjust for proposer optimism
-  vs comparable automations, use ranges for uncertainty, and compare cumulative horizon effort when
-  payback approaches expected workflow lifetime.
+- Label projections `estimated`. Check them against comparable improvements and use ranges
+  for uncertain inputs. Compare cumulative effort over the expected lifetime of the change
+  and state which assumptions could reverse the recommendation.
 
 ## Design, verify, and return
 
@@ -82,14 +88,19 @@ Automation designs specify trigger, exact target, idempotency, partial/`unknown`
 retry bounds, logging/alerts, human reversal, and manual fallback; verify before/after effort,
 errors, residual interventions, and user outcomes under comparable demand.
 
-Return these fields (when the caller requires JSON/closed schema, map meanings into allowed fields
-without appending this block; `Owner` is implementation/acceptance owner, distinct from caller header):
+Honor the caller's format and the invoking agent's reporting requirements. For a closed
+schema, use only the allowed fields. After any required header, lead with the recommendation
+and supporting evidence. For a focused question, include only what affects the decision
+and its material uncertainties.
+
+Use this template as needed for a full assessment. `Owner` identifies who implements the
+change or accepts the residual work.
 
 ```text
 Baseline: <distinct interventions & total effort per window; sources & coverage gaps>
 Options: <elimination, cause fix, simplification, self-service, automation, acceptance — verdict & why>
 Calculation: <baseline, residual, maintenance, net saving, break-even (or none), assumptions/ranges>
-Classification: <toil | accepted work | enduring-value work | overhead — manual/recurring/low-value = toil; judgment/deliberate/rare = accepted; lasting capability = enduring-value; admin = overhead>
+Classification: <which activities are toil, accepted work, enduring-value work, or overhead and why>
 Recommendation: <bounded change, mechanism, alternatives>
 Owner: <implementation owner; acceptance owner & revisit trigger when accepting>
 Verification: <before/after comparison under comparable demand; unmeasured items>

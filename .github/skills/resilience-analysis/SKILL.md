@@ -25,9 +25,10 @@ establishes conditional design risk, never observed production impact or whole-s
 
 1. Follow user and data paths including async work, queues, shared slots/pools, and external calls;
    inspect actual callers and config overrides, not just defaults.
-2. Select only relevant scenarios from the table below; trace **trigger -> component behavior ->
-   propagation -> user effect -> protection -> recovery** and look for counter-evidence (overall
-   deadlines, cancellation, admission limits, deduplication, failover headroom, degraded mode).
+2. Identify credible failure scenarios from the system's design, dependencies, operating conditions,
+   and observed behavior. Use the table below as a starting point. Trace each trigger through
+   component behavior and propagation to the user or batch outcome. Examine how protections
+   limit the effect, how recovery works, and what evidence challenges the proposed mechanism.
 3. Separate normal, degraded, overloaded, and recovering behavior. A restart, cleared alert,
    completed backup, or reverted commit does not prove user recovery or data integrity. Use
    `database-reliability` for data/restore mechanics and `root-cause` for observed incidents.
@@ -44,9 +45,12 @@ establishes conditional design risk, never observed production impact or whole-s
 | Skewed/missing telemetry | Freshness, sampling, and coverage checks separate missing signal from health |
 | Operator procedure | Intended operator rehearses exact target/access steps; ambiguous steps, reversal, and escalation gaps stay explicit |
 
-For pool capacity, sum the limits of independently created pools and measure actual occupancy
-separately. Check failure-domain independence and, for batch work, freshness, completeness,
-duplication, and deadlines.
+Distinguish configured limits, usable capacity, actual occupancy, and queued demand. Check
+which resources and failure domains are shared. A sum of independent pool limits can exceed
+the capacity of a shared dependency. Measure retry volume separately. An active or waiting
+retry already counts in its current state. Check whether surviving capacity sustains required work
+during failure and recovery. For batch work, check freshness, completeness, duplication,
+and deadlines.
 
 ## Substantiate findings and readiness
 
@@ -83,6 +87,9 @@ applicable:
   actual/explicit mean residence and shared-demand accounting (never substitute a max timeout for
   the mean).
 
-**Verification proposals** stay `proposed` (never claim execution or trigger production faults): name
-target/version, overload stimulus above completion capacity while protected work runs concurrently,
-occupancy counts (active + waiting + retries), stop bounds, post-fault drain, and reconciliation checks.
+**Verification proposals.** Design the check around the failure mechanism and the guarantee
+at risk. Name the target and version, conditions, observable success and failure criteria,
+safety limits, stop conditions, and recovery or reconciliation checks. For overload, propose
+demand above completion capacity while protected work runs. Verify that protected work
+continues and the backlog drains under normal traffic. Never trigger production faults.
+Keep checks `proposed` until there is evidence of execution by an authorized owner.
