@@ -50,6 +50,10 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   and updates related files during implementation. At handoff, it checks that verification and
   review evidence still covers the delivered version. It reports pending checks reserved by the
   caller separately from unfinished work assigned to the engineer.
+- The SRE assistant keeps focused lookups brief and assesses impact by checking whether
+  work completed correctly and on time. It distinguishes retries from failed operations,
+  reports unknown outcomes, and checks where requests spent time before attributing delays
+  to queuing or capacity limits.
 - Software-engineer evaluations distinguish a complete pytest run from a partial selection
   and check that a requested regression test catches the original report bug. The Go API
   evaluation checks the agent's final test run and accepts reusable OpenAPI error responses.
