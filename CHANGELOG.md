@@ -26,6 +26,13 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- `cicd-github` covers job isolation and reuse, skipped checks, time to the first useful
+  failure, cache permissions, restricted runner access, deployment order, and release provenance.
+  Its PCF example skips recovery advice on setup failure and asks the release owner to
+  confirm the live rollout before taking action.
+- `pcf-ops` distinguishes worker progress from process health and directs operators to
+  statistics for the affected process. The shorter rollout guide covers green app isolation
+  before smoke tests, quota checks and recovery based on which version is serving traffic.
 - Define `[verified]`, `[sourced]`, and `[unverified]` evidence labels inline in
   `incident-investigation` and `operational-docs`, and replace leftover bracketed label
   tags with plain prose in `database-reliability`, `resilience-analysis`, `pcf-ops`,
