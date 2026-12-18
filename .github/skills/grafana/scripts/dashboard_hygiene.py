@@ -65,13 +65,13 @@ UNIT_BEARING = frozenset({"timeseries", "stat", "gauge", "bargauge", "table", "b
 NON_QUERYING = frozenset({"text", "dashlist", "news", "welcome", "alertlist"})
 # Range-vector functions whose window must adapt to the panel's resolution.
 RATE_FUNCS = re.compile(r"\b(rate|irate|increase)\s*\(")
-COUNTER_NAME = re.compile(r"\b(\w+_total)\b")
+LABEL_CONTEXT = re.compile(r"\{[^{}]*\}|\b(?:by|without|on|ignoring|group_left|group_right)\s*\([^()]*\)")
 RANGE_SELECTOR = re.compile(r"\[([^\]]*)\]")
 # A datasource reference that is a literal uid rather than a variable.
 BUILTIN_DS = frozenset({"-- Grafana --", "-- Mixed --", "-- Dashboard --", "grafana"})
 ADVISORY_RULES = frozenset({
     "panel-title", "panel-description", "panel-units", "panel-no-value",
-    "panel-datasource", "dashboard-tags", "template-all-value",
+    "panel-datasource", "dashboard-tags", "template-all-value", "panel-library-unresolved", "target-datasource-unknown",
 })
 
 
@@ -200,6 +200,10 @@ def panel_findings(panel: dict, where: str):
     """Suggest presentation checks and flag missing targets for review."""
     defaults = (panel.get("fieldConfig") or {}).get("defaults") or {}
     ptype = panel.get("type")
+    if (ptype == "library-panel" or panel.get("libraryPanel")) and not panel.get("targets"):
+        yield Finding("panel-library-unresolved", where,
+                      "resolve the shared library panel before checking its presentation and queries")
+        return
     querying = ptype not in NON_QUERYING
 
     if not (panel.get("title") or "").strip():
@@ -229,7 +233,7 @@ def datasource_findings(panel: dict, where: str):
         if not isinstance(datasource, dict):
             continue
         uid = datasource.get("uid")
-        if isinstance(uid, str) and not uid.startswith("$") and uid not in BUILTIN_DS:
+        if isinstance(uid, str) and not VARIABLE.search(uid) and uid not in BUILTIN_DS:
             yield Finding("panel-datasource", where,
                           f"{scope} names a literal data-source uid {uid!r}; verify its binding "
                           f"if cross-instance portability is required")
@@ -289,9 +293,14 @@ def _text_query_findings(expr, location):
         if function == "increase" and windows <= {"$__range", "${__range}"}:
             continue
         yield _rate_finding(expr[start:end], location)
-    for match in COUNTER_NAME.finditer(query_code):
-        if not any(start <= match.start() < end for _, start, end in spans):
-            yield _counter_finding(match.group(1), location)
+    # Preserve offsets while excluding templates and label names. TOKEN keeps colon-delimited
+    # recording rule names intact, so a suffix inside a rule name cannot trigger this check.
+    metric_text = VARIABLE.sub(lambda m: " " * len(m[0]), query_code)
+    metric_text = LABEL_CONTEXT.sub(lambda m: " " * len(m[0]), metric_text)
+    for match in TOKEN.finditer(metric_text):
+        if (match[0].endswith("_total") and ":" not in match[0]
+                and not any(start <= match.start() < end for _, start, end in spans)):
+            yield _counter_finding(match[0], location)
             break
 
 
@@ -306,13 +315,20 @@ def _query_analysis(expr):
 def query_findings(panel: dict, where: str, *, query_analysis=None):
     """Inspect targets whose effective datasource reference is typed `prometheus`."""
     for target in panel.get("targets") or []:
-        datasource = target.get("datasource") or panel.get("datasource") or {}
-        if not isinstance(datasource, dict) or datasource.get("type") != "prometheus":
-            continue
         expr = target.get("expr") or target.get("query") or ""
         if not isinstance(expr, str) or not expr:
             continue
         location = f"{where} [{target.get('refId', '?')}]"
+        datasource = target.get("datasource")
+        if datasource is None:
+            datasource = panel.get("datasource")
+        if not isinstance(datasource, dict) or not datasource.get("type"):
+            if query_analysis is not None:
+                query_analysis.append({"location": location, "mode": "not_checked", "gaps": ["datasource_type_unknown"]})
+            yield Finding("target-datasource-unknown", location, "query unchecked until the datasource type is known")
+            continue
+        if datasource["type"] != "prometheus":
+            continue
         mode, gaps = _query_analysis(expr)
         if query_analysis is not None:
             query_analysis.append({"location": location, "mode": mode, "gaps": gaps})

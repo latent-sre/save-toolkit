@@ -26,7 +26,7 @@ config dumps. Ask the caller or check the team's inventory if the service is unn
 
 | Question | Cloud Console | `gcloud` equivalent |
 |---|---|---|
-| Service details? | **Cloud Run → Services** → select service | `gcloud run services describe <service> --region <region> --project <project>` |
+| Service identity and traffic? | **Cloud Run → Services** → select service | Bash only under the guard, `gcloud run services describe <service> --region <region> --project <project> --format='table(metadata.name,status.latestReadyRevisionName,status.traffic)'` |
 | Traffic / latency / max instances? | Service → **Metrics** (count, latency, instances, memory) | Use Cloud Monitoring (`request_count` via `obs-analysis`). Note: `request_count` excludes 429s rejected at max instances — count `httpRequest.status=429` in request logs |
 | Which revisions exist? | Service → **Revision history** | `gcloud run revisions list --service <service> --region <region> --project <project>` |
 | Recent errors? | Service → **Logs** (last hour) | `gcloud run services logs read <service> --freshness=1h --limit=100 --region <region> --project <project>` |
@@ -40,7 +40,9 @@ Every deploy creates an immutable **revision** (image, env, limits, concurrency)
 receives traffic **only if** the service still tracks latest: pinned percentage splits persist across
 later deploys until `--to-latest` is set, and `--no-traffic` keeps a new revision off the main URL.
 Check tagged revision URLs separately — they serve requests independently of main percentage splits.
-Inspect a specific revision with `gcloud run revisions describe <revision> --region <region> --project <project>`.
+For revision identity and time in Bash, use `gcloud run revisions describe <revision> --region <region> --project <project> --format='value(metadata.name,metadata.creationTimestamp)'`.
+Guarded PowerShell rejects these projections. Use the Console or a sanitized excerpt there.
+Never drop the field selection to get a command past the guard.
 
 ## Logs — guard-safe filter shapes
 

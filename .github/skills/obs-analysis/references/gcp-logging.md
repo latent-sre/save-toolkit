@@ -4,9 +4,9 @@
 
 - Logging filters select entries (use Logs Explorer, Observability Analytics SQL, or log-based
   metrics to aggregate; log-based metrics are not retroactive).
-- Map/struct keys (`jsonPayload.requestId`) and `labels` keys are case-sensitive; proto field names
-  and string comparisons are case-insensitive; regex is case-sensitive; Boolean operators `AND`, `OR`,
-  `NOT` must be uppercase.
+- Preserve field spelling, including camelCase. Map and struct keys (`labels`, `jsonPayload`)
+  require exact case. String comparisons ignore case, regex matches are case-sensitive by
+  default, and `AND`, `OR`, `NOT` must be uppercase.
 - Cloud Run's request population is `log_id("run.googleapis.com/requests")` (`httpRequest.status`,
   `httpRequest.latency`; use `logName="projects/<project>/logs/run.googleapis.com%2Frequests"` or in
   PowerShell `logName=projects/<project>/logs/run.googleapis.com%2Frequests` without parentheses).

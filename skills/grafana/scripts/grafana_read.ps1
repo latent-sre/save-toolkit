@@ -13,12 +13,18 @@ param(
     [string]$RateIntervalMs
 )
 
+function Invoke-GrafanaPython {
+    # In Windows PowerShell 5.1, redirected native stderr can terminate a pipeline under Stop.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    & python @args 2>$null
+}
+
 $ErrorActionPreference = 'Stop'
 try {
     $utf8 = [Text.UTF8Encoding]::new($false, $true)
     $encodedExpression = [Convert]::ToBase64String($utf8.GetBytes($Expr))
-    # The Windows Store alias stub and older interpreters exit non-zero here; their output is discarded.
-    $null = & python -I -S -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 14) else 1)' 2>$null
+    $null = Invoke-GrafanaPython -I -S -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 14) else 1)'
     if ($LASTEXITCODE -ne 0) {
         Write-Output '{"ok":false,"error":"helper_launch_failed"}'
         exit 2
@@ -32,8 +38,13 @@ try {
             $helperArguments += @($optionalFlags[$name], $PSBoundParameters[$name])
         }
     }
-    & python @helperArguments
-    exit $LASTEXITCODE
+    $response = Invoke-GrafanaPython @helperArguments
+    $code = $LASTEXITCODE
+    if ($response -isnot [string] -or [string]::IsNullOrWhiteSpace($response)) {
+        throw 'Expected one helper response'
+    }
+    Write-Output $response
+    exit $code
 }
 catch {
     Write-Output '{"ok":false,"error":"helper_launch_failed"}'

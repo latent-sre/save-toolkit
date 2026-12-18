@@ -12,8 +12,10 @@
 
 ## Metrics
 
-- Compute fleet percentiles by merging histograms/distributions across instances (`sum by (..., le)`
-  before `histogram_quantile`); never average per-instance precomputed quantiles.
+- Compute fleet percentiles from merged distributions. For classic counter histograms, apply
+  `rate()` per series before summing to preserve reset detection, e.g.,
+  `histogram_quantile(0.95, sum by (job, le) (rate(request_duration_seconds_bucket[5m])))`.
+  Never average per-instance quantiles.
 - Bind failures and eligible requests to the same population/window; absent denominators or zero
   traffic are not healthy zero. Distinguish reported zero, late points, stopped series, and
   unmatched selectors (`absent()` vs. display gap-filling).

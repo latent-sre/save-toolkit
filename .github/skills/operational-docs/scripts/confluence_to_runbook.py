@@ -99,11 +99,26 @@ class _List:
 _WORD_BREAKS = {"td", "th", "div", "dt", "dd", "blockquote", "section", "article", "caption"}
 
 
-def _escape_markup(text: str) -> str:
-    """Keep literal angle brackets visible; code spans and link destinations are already literal."""
-    parts = re.split(r"(`[^`]*`|\]\(<[^>]*>\))", text)
-    return "".join(part if index % 2 else re.sub(r"(?<!\\)[<>]", r"\\\g<0>", part)
-                   for index, part in enumerate(parts))
+def _delimiter(value: str, minimum: int) -> str:
+    longest = max((len(match[0]) for match in re.finditer(r"`+", value)), default=0)
+    return "`" * max(minimum, longest + 1)
+
+
+def _inline_code(value: str) -> str:
+    """Keep inline literals on one line with unambiguous Markdown delimiters."""
+    value = " ".join(value.splitlines())
+    if not value:
+        return ""
+    fence = _delimiter(value, 1)
+    pad = " " if value.startswith("`") or value.endswith("`") else ""
+    return f"{fence}{pad}{value}{pad}{fence}"
+
+
+def _history_value(value: str | None) -> str:
+    if not value:
+        return "<fill in — page history>"
+    # Leave ordinary version numbers and timestamps readable in the Markdown source.
+    return value if re.fullmatch(r"[0-9][0-9TtZz:.+-]*", value) else _inline_code(value)
 
 
 def _escape_label(text: str) -> str:
@@ -141,6 +156,9 @@ class _Extractor(HTMLParser):
     active; the failure direction is suppressing too much into the loss count, never inventing content.
     """
 
+    # Recognize images in exported titles so they can be counted without polluting the title.
+    RCDATA_CONTENT_ELEMENTS = ("textarea",)
+
     def __init__(self, title: str | None = None) -> None:
         super().__init__(convert_charrefs=True)
         # A title supplied from outside the body (--title or the page JSON) is final: every body h1
@@ -159,9 +177,12 @@ class _Extractor(HTMLParser):
         self._in_title = False
         self._heading: str | None = None
         self._pre: list[str] | None = None
+        self._interrupted_pre = False
+        self._inline: list[str] | None = None
         self._text: list[str] = []
         self._lists: list[_List] = []
         self._link: tuple[int, str] | None = None
+        self._linked_images: list[str] = []
         self._in_cell = False
         self._row_cells = 0
 
@@ -181,13 +202,20 @@ class _Extractor(HTMLParser):
         if self._link is not None:
             start, destination = self._link
             label = "".join(self._text[start:]).strip() or destination
-            self._text[start:] = [_reference(label, destination)]
+            self._text[start:] = [_reference(label, destination), *self._linked_images]
+            self._linked_images.clear()
             self._link = None
 
+    def _finish_inline(self) -> None:
+        if self._inline is not None:
+            self._text.append(_inline_code("".join(self._inline)))
+            self._inline = None
+
     def _flush_text(self) -> None:
+        self._finish_inline()
         self._finish_link()
         # Inline fragments keep the spacing the source gave them: "<b>APP</b>-blue" is one word.
-        text = _escape_markup(re.sub(r" {2,}", " ", "".join(self._text)).strip())
+        text = re.sub(r" {2,}", " ", "".join(self._text)).strip()
         self._text = []
         if text:
             self._append_block("text", text)
@@ -198,6 +226,10 @@ class _Extractor(HTMLParser):
         blocks.append((kind, text))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._in_title:
+            if tag == "img":
+                self.image_count += 1
+            return
         if tag in {"iframe", "object", "embed", "video", "audio", "svg", "script", "style"} and not self._ac_depth:
             self.media_count += 1
             if tag != "embed":  # Void media has no descendants to suppress.
@@ -213,15 +245,13 @@ class _Extractor(HTMLParser):
         if self._ac_depth:
             return
         attributes = dict(attrs)
-        if tag == "a" and self._pre is None and not self._in_title:
+        if tag == "a" and self._pre is None:
+            self._finish_inline()
             self._finish_link()
             if "href" in attributes:
                 self._link = (len(self._text), self._destination(attributes["href"]))
         elif tag == "img":
-            self.image_count += 1
-            self._text.append(" Image: " + _reference(
-                attributes.get("alt") or "image", self._destination(attributes.get("src"))
-            ) + " ")
+            self._image(attributes)
         elif tag == "title":
             self._in_title = True
         elif tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
@@ -230,6 +260,7 @@ class _Extractor(HTMLParser):
         elif tag == "pre":
             self._flush_text()
             self._pre = []
+            self._interrupted_pre = False
         elif tag == "br" and self._heading is not None:
             self.handle_data(" ")
         elif tag == "br" and self._pre is not None:
@@ -258,13 +289,39 @@ class _Extractor(HTMLParser):
                 self._flush_text()
         elif tag in _WORD_BREAKS:
             self._text.append(" ")
-        elif self._code_span(tag):
-            self._text.append("`")
+        elif tag in {"code", "tt"} and self._pre is None and self._heading is None and self._link is None:
+            self._inline = []
 
-    def _code_span(self, tag: str) -> bool:
-        return tag in {"code", "tt"} and self._pre is None and self._heading is None and self._link is None
+    def _pre_fragment(self, text: str) -> None:
+        # Keep line boundaries without presenting fragments as runnable commands.
+        if text.strip():
+            self._append_block("text", "  \n".join(_inline_code(line) for line in text.splitlines()))
+
+    def _image(self, attributes: dict[str, str | None]) -> None:
+        self.image_count += 1
+        self._finish_inline()
+        label = attributes.get("alt") or "image"
+        destination = self._destination(attributes.get("src"))
+        if self._pre is not None:
+            if not self._interrupted_pre:
+                self._append_block("text", "*[unverified] Image interrupts this block. Check the original before use.*")
+            self._interrupted_pre = True
+            self._pre_fragment("".join(self._pre))
+            self._pre.clear()
+            self._append_block("text", "Image: " + _reference(label, destination))
+        elif self._link is not None:
+            # Render the enclosing link and the image reference as adjacent links.
+            self._text.append(f" {label} ")
+            if destination:
+                self._linked_images.append(" " + _reference("image", destination))
+        else:
+            self._text.append(" Image: " + _reference(label, destination) + " ")
 
     def handle_endtag(self, tag: str) -> None:
+        if self._in_title:
+            if tag == "title":
+                self._in_title = False
+            return
         if self._media:
             if tag == self._media[-1]:
                 self._media.pop()
@@ -278,13 +335,11 @@ class _Extractor(HTMLParser):
             self._finish_link()
         if tag in _WORD_BREAKS:
             self._text.append(" ")
-        elif self._code_span(tag) and not self._in_title:
-            self._text.append("`")
+        elif tag in {"code", "tt"}:
+            self._finish_inline()
         if tag in {"td", "th", "tr", "table"}:
             self._in_cell = False
-        if tag == "title":
-            self._in_title = False
-        elif tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self._finish_link()
             rendered = " ".join("".join(self._text).split())
             self._text = []
@@ -304,7 +359,9 @@ class _Extractor(HTMLParser):
         elif tag == "pre" and self._pre is not None:
             code = "".join(self._pre).strip("\n")
             self._pre = None
-            if code.strip():
+            if self._interrupted_pre:
+                self._pre_fragment(code)
+            elif code.strip():
                 self._append_block("code", code)
         elif tag in {"ul", "ol"} and self._lists:
             self._flush_text()
@@ -325,7 +382,11 @@ class _Extractor(HTMLParser):
             self._text.append(data if self._link is not None else _escape_label(data))
         elif self._pre is not None:
             self._pre.append(data)
+        elif self._inline is not None:
+            self._inline.append(data)
         elif data:
+            if self._link is None:
+                data = re.sub(r"(?<!\\)[<>]", r"\\\g<0>", data)
             self._text.append(re.sub(r"\s+", " ", data))
 
     def close(self) -> None:
@@ -407,8 +468,7 @@ def render_blocks(blocks: list[tuple[str, str]]) -> list[str]:
     lines: list[str] = []
     for kind, value in blocks:
         if kind == "code":
-            longest = max((len(match.group(0)) for match in re.finditer(r"`+", value)), default=0)
-            fence = "`" * max(3, longest + 1)
+            fence = _delimiter(value, 3)
             lines += [fence, value, fence, UNVERIFIED_MARK, ""]
         else:
             lines += [value, ""]
@@ -558,14 +618,14 @@ def convert(source: Path, source_url: str | None, service_id: str, owner: str,
     provenance = [
         "**Import provenance**",
         "",
-        f"- Source file: `{source.name}`",
+        f"- Source file: {_inline_code(source.name)}",
         f"- Source page title: “{_reference(title)}”",
     ]
     if source_url:
-        provenance.append(f"- Source page URL: {json.dumps(source_url, ensure_ascii=False)}")
+        provenance.append(f"- Source page URL: {_inline_code(source_url)}")
     provenance += [
-        f"- Source page version: {page.version or '<fill in — page history>'}",
-        f"- Source page last modified: {page.modified or '<fill in — page history>'}",
+        f"- Source page version: {_history_value(page.version)}",
+        f"- Source page last modified: {_history_value(page.modified)}",
         f"- Converted: {(today or datetime.date.today()).isoformat()}",
         *(f"- Conversion losses: {loss}" for loss in losses),
         "",

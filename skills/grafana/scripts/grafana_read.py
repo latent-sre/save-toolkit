@@ -295,9 +295,16 @@ def _settings(environ, path):
     """The environment when it names any Grafana setting, even empty; otherwise the per-user file."""
     if path is None or any(name in environ for name in SETTINGS):
         return environ
-    # One open that follows no final symlink (and cannot hang on a FIFO); check and read that descriptor.
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    before = None
     try:
+        # Windows lacks O_NOFOLLOW. Reject links before open and verify identity before reading.
+        if not nofollow:
+            before = os.lstat(path)
+            if (not stat.S_ISREG(before.st_mode)
+                    or getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                raise SafeError("invalid_settings_file")
         descriptor = os.open(path, flags)
     except FileNotFoundError:
         return environ
@@ -305,12 +312,11 @@ def _settings(environ, path):
         raise SafeError("invalid_settings_file") from None
     try:
         with open(descriptor, "rb") as handle:
-            if os.name == "posix":
-                info = os.fstat(descriptor)
-                if not stat.S_ISREG(info.st_mode):
-                    raise SafeError("invalid_settings_file")
-                if not _private(info, os.getuid()):
-                    raise SafeError("insecure_settings_file")
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or (before is not None and not os.path.samestat(before, info)):
+                raise SafeError("invalid_settings_file")
+            if os.name == "posix" and not _private(info, os.getuid()):
+                raise SafeError("insecure_settings_file")
             raw = handle.read(MAX_SETTINGS_FILE + 1)
     except OSError:
         raise SafeError("invalid_settings_file") from None
@@ -565,7 +571,7 @@ def _mask(value, secrets):
 
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise SafeError("redirect_rejected")
+        raise SafeError("redirect_rejected", code)
 
 
 def http_transport(request, limit=MAX_RESPONSE, timeout=TIMEOUT):
@@ -619,8 +625,10 @@ def _load_dashboard(grafana, uid):
             stored = _app_platform_dashboard(grafana, uid, "v0alpha1")[2]
             model.update(stored_version=stored, storage_check="verified")
         except SafeError as error:
-            # Older or restricted instances: the legacy model stays usable, its storage unknown.
-            model.update(storage_check="unavailable", **({"http_status": error.status} if error.status else {}))
+            # Only an inaccessible or unsupported probe permits a legacy-only read.
+            if str(error) != "http_error" or error.status not in (403, 404, 405):
+                raise
+            model.update(storage_check="unavailable", http_status=error.status)
             return {"dashboard": dashboard, "meta": meta, "model": model}
         if not stored.startswith("v2"):
             return {"dashboard": dashboard, "meta": meta, "model": model}
@@ -628,7 +636,7 @@ def _load_dashboard(grafana, uid):
     try:
         resource, namespace, stored = _app_platform_dashboard(grafana, uid, version)
     except SafeError as error:
-        if str(error) in ("invalid_dashboard_response", "dashboard_conversion_failed"):
+        if str(error) in ("invalid_dashboard_response", "dashboard_conversion_failed", "redirect_rejected"):
             raise
         raise SafeError("v2_dashboard_unavailable", error.status) from None
     return {"dashboard": resource, "meta": meta,
