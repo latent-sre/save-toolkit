@@ -46,6 +46,13 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   canary percentage weights, quota overlap, `-f` prompts, and rolling rollback quota.
   `akamai-edge` marks staging `curl` and activations human-executed, tracks DataStream 2
   `client_aborts`, and avoids hardcoding Splunk for SIEM/DataStream destinations.
+- `sre-assistant` adds `stack-profile` to its required on-demand skills to close the signal-destination
+  routing loop with `gcp-ops`, `pcf-ops`, and `akamai-edge`.
+- `python-craft`, `go-craft`, `api-craft`, and `frontend-craft` add cross-skill composition pointers
+  (`api-craft` and `database-reliability`), clarify Uvicorn `--forwarded-allow-ips='*'` network
+  isolation and sync `mssql+mssqlpython` `Session` usage, add Go `BaseContext`/`ResponseController`/
+  `MaxBytesReader`/`GOTOOLCHAIN=local` details, and note verifying current frontend releases against
+  official docs and registries.
 - `cicd-github` separates PCF pre-deploy revision discovery from `cf push` so failed or
   cancelled deploys retain rollback outputs, promotes tested build artifacts instead of
   rebuilding `main`, rejects Docker manifest paths in the validator, and replaces an
