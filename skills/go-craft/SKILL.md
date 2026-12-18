@@ -18,7 +18,7 @@ substitution helps. Remove unnecessary layers and concurrency.
 Compare the standard library, maintained modules, and existing code for correctness, clarity,
 performance, and upkeep. Replace implementations or reorganize packages when the benefits
 justify migration. Preserve caller contracts unless changes are authorized. Use `api-craft`
-for HTTP contracts.
+for HTTP contracts and `database-reliability` for schema migrations, query plans, and pool tuning.
 
 ## Establish the version boundary
 
@@ -60,10 +60,13 @@ for HTTP contracts.
 
 ## Go HTTP services
 
-- **Timeouts and shutdown.** Bound header reads, body reads, response writes, and idle
-  connections according to the workload. Account for long uploads and streaming responses
-  when choosing server-wide or per-request deadlines. Verify timing-sensitive behavior
-  against a real listener. Use `signal.NotifyContext` with deadline-bounded `srv.Shutdown`.
+- **Timeouts and shutdown.** Bound header reads, body reads (`http.MaxBytesReader`), response
+  writes, and idle connections according to the workload. Account for long uploads and streaming
+  responses when choosing server-wide or per-request deadlines (`http.ResponseController` sets
+  per-handler deadlines). Verify timing-sensitive behavior against a real listener. Use
+  `signal.NotifyContext` with deadline-bounded `srv.Shutdown`, and wire `BaseContext` when
+  in-flight handlers (such as streaming/SSE) need cancellation during shutdown (`srv.Shutdown`
+  alone does not cancel `r.Context()`).
 - **Middleware and CSRF.** Keep the router unless replacing it solves a concrete problem.
   Check authentication, authorization, and browser protections across the full handler chain,
   including routes outside framework middleware. `http.CrossOriginProtection` requires Go 1.25+.
@@ -75,9 +78,9 @@ for HTTP contracts.
 ## Verify the changed behavior
 
 - Run the project's format, vet and test checks on affected packages and callers. For a claimed
-  minimum Go version, test with that toolchain and automatic toolchain switching disabled;
-  check required build tags and platform variants. Use `go test -race` for changed shared state
-  on a supported target; it checks executed paths, not every possible schedule.
+  minimum Go version, test with that toolchain and automatic toolchain switching disabled
+  (`GOTOOLCHAIN=local`); check required build tags and platform variants. Use `go test -race` for
+  changed shared state on a supported target; it checks executed paths, not every possible schedule.
 - When dependency or workspace changes could affect a module that ships independently,
   build or test it from its module directory with `GOWORK=off`. Verify workspace-only
   modules in their supported workspace.

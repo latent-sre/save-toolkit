@@ -143,6 +143,7 @@ the host) before doing that part of the task, loading only the specific referenc
 - [pcf-ops](../skills/pcf-ops/SKILL.md) — when inspecting Cloud Foundry / Apps Manager apps or app-vs-platform boundaries
 - [gcp-ops](../skills/gcp-ops/SKILL.md) — when inspecting GCP Cloud Run or Cloud Logging revisions and traffic
 - [akamai-edge](../skills/akamai-edge/SKILL.md) — when inspecting Akamai CDN/origin, cache, WAF, or mPulse RUM telemetry
+- [stack-profile](../skills/stack-profile/SKILL.md) — when tracing where a service sends logs, metrics, or traces, or resolving conflicting environment facts
 
 ## 5. Return format
 

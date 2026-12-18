@@ -5,7 +5,8 @@ description: >-
   contracts, integrations, failure behavior, and durable work accepted by an API. Triggers:
   'add an endpoint', 'build an API', 'wrap X behind an API', 'integrate an upstream API'.
   Not for standalone workers, schedulers or persistence changes (software-engineer),
-  UI work (frontend-craft), or live database operations (database-reliability).
+  UI work (frontend-craft), or schema migrations, query plans, pool tuning, and live database
+  operations (database-reliability).
 argument-hint: "[the HTTP API or integration to build or change]"
 ---
 

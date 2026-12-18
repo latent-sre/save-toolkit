@@ -26,6 +26,13 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- `sre-assistant` adds `stack-profile` to its required on-demand skills to close the signal-destination
+  routing loop with `gcp-ops`, `pcf-ops`, and `akamai-edge`.
+- `python-craft`, `go-craft`, `api-craft`, and `frontend-craft` add cross-skill composition pointers
+  (`api-craft` and `database-reliability`), clarify Uvicorn `--forwarded-allow-ips='*'` network
+  isolation and sync `mssql+mssqlpython` `Session` usage, add Go `BaseContext`/`ResponseController`/
+  `MaxBytesReader`/`GOTOOLCHAIN=local` details, and note verifying current frontend releases against
+  official docs and registries.
 - Grafana reads report failed conversions and redirects. The checker flags unresolved library
   panels and unknown datasource types as coverage gaps. The PowerShell wrapper keeps one JSON
   result when callers merge output streams.

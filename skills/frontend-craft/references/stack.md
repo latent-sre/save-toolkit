@@ -1,5 +1,9 @@
 # Stack, design tokens, and API integration
 
+Follow the project's manifests and lockfiles. For new projects and upgrades, verify current
+compatible releases against official documentation and registries rather than pinning from memory;
+the versions below record the baseline and key breaking API traps.
+
 ## React toolchain (greenfield default)
 
 - **Core:** React 19.3, Vite 8 (`npm create vite@latest -- --template react-ts`), npm with committed
