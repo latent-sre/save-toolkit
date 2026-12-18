@@ -47,11 +47,12 @@ assumptions as `[verified]`.
 - **Rolling (`--strategy rolling`):** Replaces instances inside one app (`--max-in-flight N`, default 1)
   when overlapping old/new instances are safe.
 - **Canary (`--strategy canary --instance-steps 5,10,20`):** Experimental in CAPI. Requires cf CLI
-  v8.8.0+ and CAPI v3.173.0+ (`--instance-steps` needs CAPI v3.189.0+). `--instance-steps` values
-  are **percentage weights** by default (`--instance-steps-type=weights`; exact instance counts
-  require `--instance-steps-type=counts`). Pauses between steps for `cf continue-deployment` or
-  `cf cancel-deployment`. Quota must cover the paused canary step's instances plus `max_in_flight`
-  overlap (one extra instance applies only to the default single-instance canary).
+  v8.8.0+ and CAPI v3.173.0+ (`--instance-steps` needs CAPI v3.189.0+). In cf CLI v8,
+  `--instance-steps` takes **percentage weights**, not raw instance counts. Pauses between steps
+  for `cf continue-deployment` or `cf cancel-deployment`. Because each canary instance created
+  after the first replaces a pre-deployment instance, size quota for the combined steady-state
+  population plus the extra paused canary instance and `max_in_flight` rollout overlap (confirm
+  exact peak headroom on non-prod for the target CAPI version).
 
 ## Rollback truth and limits
 
