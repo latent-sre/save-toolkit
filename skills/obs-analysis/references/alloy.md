@@ -30,12 +30,20 @@ Use ADC with `roles/telemetry.writer`, Service Usage Consumer, and a quota proje
 
 - Keep receiver protocol, bind address, auth, and TLS explicit; redact secrets/PII and forbid
   unbounded high-cardinality labels in processors.
+- Run validators only after reading the full configuration and its imports.
 - Validate before `/-/reload` with the same `--stability.level` and
   `--feature.community-components.enabled` flags. In Alloy v1.21.3, `alloy validate <config>`
   checks static syntax, component names, required/unknown properties, and `foreach`/`declare`
   blocks without resolving remote imported modules or testing network/auth delivery.
-- Without local Alloy, an authorized unguarded lane can validate a self-contained config via
-  networkless Docker with a pinned version tag (the SRE guard denies `alloy` and `docker`):
+- For authorized Docker validation of self-contained configs, match the deployed version and
+  flags. The SRE guard denies both `alloy` and `docker`.
+
+  ```bash
+  docker run --rm --network none \
+    --mount "type=bind,source=$PWD/config.alloy,target=/etc/alloy/config.alloy,readonly" \
+    "grafana/alloy:${ALLOY_VERSION:?pin the deployed version}" \
+    validate --stability.level=public-preview /etc/alloy/config.alloy
+  ```
 
   ```powershell
   $alloyConfig = (Resolve-Path -LiteralPath .\config.alloy -ErrorAction Stop).ProviderPath
@@ -43,6 +51,9 @@ Use ADC with `roles/telemetry.writer`, Service Usage Consumer, and a quota proje
   ```
 
 ## Backpressure and data loss
+
+Check `otelcol.processor.memory_limiter` early in the pipeline and `otelcol.processor.batch`
+after limiting, filtering, and sampling.
 
 - **`prometheus.remote_write`** buffers in a WAL (`truncate_frequency = "2h"`,
   `min_keepalive_time = "5m"`, `max_keepalive_time = "8h"` upstream defaults). **`8h` is not

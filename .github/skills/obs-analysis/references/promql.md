@@ -6,6 +6,13 @@ Render `order-router.v2` literally as `app="order-router.v2"` (escaping `\` → 
 As a regex, escape metacharacters first (`order-router\.v2`), then escape for the double-quoted
 string: `app=~"order-router\\.v2"` (PromQL regex matchers are already full-string anchored).
 
+## Rates and ratios
+
+- Apply `rate()` to counters before aggregation to detect resets. For empty windows check
+  sample count and scrape cadence. Read gauges directly.
+- Match ratio populations, windows, and labels. Check for unmatched series and many-to-many
+  matches. Require a positive denominator and distinguish missing inputs from zero.
+
 ## Scheduled-work freshness
 
 - For a 26h RPO with 1h reserved for detection through recovery, alert at 25h using
@@ -37,6 +44,5 @@ string: `app=~"order-router\\.v2"` (PromQL regex matchers are already full-strin
   Prometheus metrics use monitored resource `prometheus_target`.
 - **Grafana path:** discover the plugin, endpoint, authentication path (including any OAuth2
   data-source syncer only if present), scoping project (`Monitoring Viewer`), and query context first.
-- **Terminal reads:** use Console PromQL, Grafana, or the Monitoring API (`gcloud config get-value project`
-  and `gcloud run services describe` are guard-allowed for context; no GA `gcloud` command reads
-  time series).
+- Use Console PromQL, Grafana, or the Monitoring API for time series. Check project context
+  with `gcloud config get-value project`. Follow `gcp-ops` for field-limited Cloud Run reads.

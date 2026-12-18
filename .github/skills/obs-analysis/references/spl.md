@@ -59,10 +59,11 @@ index=<app_index> sourcetype=<request_completion_sourcetype> earliest=<before_st
 | stats count AS total, count(status) AS classified, count(eval(status>=500 AND status<600)) AS errors by phase
 | eval error_rate=if(total>0 AND classified=total, errors/total, null())
 ```
-  For a per-`error_type` breakdown while keeping the **full phase denominator**, replace only the
-  `stats` line with:
+  For per-`error_type` rates with the full phase denominator, replace only `stats`.
+  Check that all groups, including missing types, sum to the phase's 5xx count.
   ```spl
   | eventstats count AS total, count(status) AS classified by phase
+  | eval error_type=coalesce(error_type, "(missing)")
   | stats count(eval(status>=500 AND status<600)) AS errors, max(total) AS total, max(classified) AS classified by phase, error_type
   ```
 

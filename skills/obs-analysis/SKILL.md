@@ -17,6 +17,9 @@ argument-hint: "[service, signal, query, SLO/alert, or telemetry pipeline]"
 Load only the reference needed for the task. Answer standalone signal, SLO, or pipeline questions
 directly from supplied evidence without starting unrelated design or investigation workflows.
 
+Prepare live changes under `production-change-gate`. Only `observability-engineer` may execute
+explicitly requested changes within the `grafana` exception.
+
 | Need | Reference |
 |---|---|
 | Signal population, baselines, request correlation, missing data | [Signal methods](./references/signal-methods.md) |
