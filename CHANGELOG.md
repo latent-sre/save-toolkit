@@ -26,6 +26,11 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Agents link directly to Grafana references and show how to quote Git revisions in PowerShell.
+  The software engineer leads with the status of incomplete work when the response format allows.
+- `agent-authoring` clarifies its scope for agent workflow graphs and adds an argument hint.
+  Its references cover effective tool permissions, hook behavior, and reviewing instruction
+  changes from a trusted context.
 - `cicd-github` covers job isolation and reuse, skipped checks, time to the first useful
   failure, cache permissions, restricted runner access, deployment order, and release provenance.
   Its PCF example skips recovery advice on setup failure and asks the release owner to
