@@ -18,7 +18,8 @@ the versions below record the baseline and key breaking API traps.
 ## Vue toolchain
 
 Use `npm create vue@latest` when the caller or neighboring apps use Vue. Keep TypeScript 6.0.x +
-`vue-tsc` 3.3 until `vue-tsc` and `typescript-eslint` support TS 7. Default kit: `shadcn-vue`, Reka UI,
+`vue-tsc` 3.3 until your locked `vue-tsc` and linter support TS 7.1+'s modular API and content
+mappers. Default kit: `shadcn-vue`, Reka UI,
 Tailwind v4, `motion-v`, `@lucide/vue`, VueUse (Nuxt UI or Vuetify as full alternatives; PrimeVue 5
 requires owner licence approval). Use `@tanstack/vue-query`, Vue Router, Pinia (distant shared state only),
 `@tanstack/vue-table` v9 (`tableFeatures` + `useTable`), `onErrorCaptured` error panels, and strict
@@ -42,8 +43,9 @@ Animate UI, Aceternity UI, React Bits, and Motion (`motion/react` with `LazyMoti
 ## Data, typed clients, and API integration
 
 - **Typed client:** Generate from OpenAPI (`openapi-typescript` + `openapi-fetch` or `@hey-api/openapi-ts`).
-  Isolate OpenAPI codegen in a separate TS 5 tooling package because TS 7 dropped the classic compiler
-  API. Verify generators handle OpenAPI 3.2 streaming `itemSchema` rather than typing streams as `unknown`.
+  Check whether the locked generator supports TS 7.1+'s modular compiler API (`typescript/sync`,
+  `typescript/ast`); if it still requires the classic compiler API, isolate OpenAPI codegen in a
+  separate TS 6.0.x tooling package. Verify generators handle OpenAPI 3.2 streaming `itemSchema` rather than typing streams as `unknown`.
 - **Server state, routing, tables, forms:** TanStack Query 5 (`queryOptions`; include path, filters,
   sort, cursor, and user/tenant scope in keys; render `dataUpdatedAt` and stale banners), TanStack Router
   + Zod 4 (or React Router + `nuqs`), TanStack Table 9 (`tableFeatures` + `useTable`, memoizing `features`,

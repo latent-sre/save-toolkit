@@ -73,7 +73,9 @@ for HTTP contracts and `database-reliability` for schema migrations, query plans
 - **Databases.** With PostgreSQL `pgx`/`pgxpool`, propagate request cancellation and bound
   pool size. For SQL Server, `github.com/microsoft/go-mssqldb` works without ODBC. Configure
   TLS encryption and certificate verification explicitly. Bound `database/sql` open and idle
-  connections and connection lifetime. `sqlc` supports PostgreSQL and lacks SQL Server support.
+  connections and connection lifetime. `sqlc` supports PostgreSQL and SQL Server (`engine: mssql`
+  with `go-mssqldb`); verify target-schema type coverage (for example, SQL Server alias types map
+  to `any`) before adopting.
 
 ## Verify the changed behavior
 

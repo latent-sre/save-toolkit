@@ -32,8 +32,9 @@ trade-offs with a recommendation and continue independent work.
 
 ## Baseline
 
-- **Python 3.14 is the floor** for new projects (`requires-python = ">=3.14"`) and the
-  modernization target for existing ones. Go higher only for a project requirement. Never silently
+- **Python 3.14 is the minimum floor** for new projects (`requires-python = ">=3.14"`) and the
+  modernization baseline for existing ones; adopt a newer stable Python (such as 3.15) when the
+  target runtime and dependencies support it. Never silently
   raise a floor or add support for older Python; confirm before dropping versions a published
   package supports.
 - **Write for the declared floor** and its modern syntax and APIs; a newer interpreter does not
@@ -45,7 +46,7 @@ trade-offs with a recommendation and continue independent work.
   `project.optional-dependencies`, development tools in `[dependency-groups]`. Change them with
   `uv add` and `uv remove`. Commit `uv.lock`; uv generates it.
 - **Dependencies.** Choose the latest compatible stable releases and check advisories
-  (`uv audit` or `pip-audit`). During modernization, upgrade in-scope dependencies,
+  (`uv audit --locked` or `pip-audit`). During modernization, upgrade in-scope dependencies,
   migrate off deprecated APIs, and replace unmaintained packages. Check deployment
   compatibility before raising application bounds. Raise published library minimums
   only when the code needs a newer API. Justify upper bounds and exact pins.
