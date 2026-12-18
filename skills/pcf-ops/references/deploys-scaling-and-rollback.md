@@ -29,6 +29,9 @@ behavior on non-production targets before treating assumptions as `[verified]`.
   bytes and requires full release/production gates.
 - **`cf restage`:** Required when a buildpack consumes the variable during staging (`JBP_CONFIG_*`,
   `BP_*`, `PIP_INDEX_URL`, build-time `NODE_ENV`).
+- **Buildpack selection.** If the selected buildpack changed, restore the intended selection in
+  the manifest or approved `cf push -b` configuration. Changing a staging variable with
+  `cf set-env` alone leaves the selected buildpack unchanged.
 
 ## Deployment strategies
 
@@ -52,6 +55,9 @@ behavior on non-production targets before treating assumptions as `[verified]`.
 - **Blue-green rollback by phase:** Pre-prod-map → delete/leave green; shared route → unmap green;
   after unmapping old app (before delete) → remap old app, verify, unmap green; after delete/rename →
   requires pushing the previous artifact and restoring non-revision settings.
+  For HTTP routes, use the same domain, hostname, and path on `cf map-route` and `cf unmap-route`.
+  Preserve `--path` for path-specific routes. Verify the intended app serves requests on that
+  exact route before removing the other mapping.
 - **Revision rollback (`cf rollback <app> --version <n>` or Apps Manager **Revisions → Redeploy**):**
   Deploys revision `<n>`'s droplet, env vars, start commands, and sidecars as a **new higher revision**
   (`Rolled back to revision <n>`), reverting any env change made since `<n>`. It does **not** restore

@@ -26,6 +26,13 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- `incident-investigation` adapts coaching and board detail to the responder's needs,
+  checks the affected population before proposing `no-incident`, and keeps uncertain
+  actions visible through handover and closeout. It separates execution from customer
+  recovery and uses `sre-assistant` for focused evidence gathering.
+- PCF mitigation guidance now weighs downstream impact and reversibility. `pcf-ops`
+  clarifies route paths during rollback and distinguishes buildpack selection from
+  staging settings.
 - `database-reliability` groups guidance by diagnosis, migration, and restore drills.
   `resilience-analysis` traces failures through user recovery, and `toil-reduction`
   accounts for ongoing maintenance when estimating savings.

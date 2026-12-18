@@ -1,62 +1,72 @@
 # Mitigation selection
 
-Recommend reversible mitigation or reconcile interrupted attempts; the human responder owns
-investigation, ITO approves in the existing TLC, and the human release owner executes. Exclude
-suspected security compromise or integrity loss (preserve state, run no restart/redeploy, escalate
-to the human security incident owner).
+The human responder owns the investigation.
 
-## Runtime confirmation and safe reversible actions
+**Suspected compromise or data integrity loss.** Preserve state and escalate to the human
+security incident owner. Do not recommend a restart, redeploy, or incident fast path.
 
-Confirm serving runtime from the service card, route evidence, or owner first. For Cloud Run
-(`gcp-ops`), map the failing hostname/path to the active revision and inspect effective routing vs
-last known-good before changing traffic. Disabling a feature flag through its owner's control can
-qualify for the fast path in a declared incident; dependency failover or load shedding follows its
-owner procedure under the full gate (dropping queued/in-flight work is destructive).
+## Selecting a mitigation
 
-### Confirmed PCF apps (Apps Manager primary; `cf` CLI v8 fallback)
+Evaluate mitigation against the observed customer impact and likely failure mechanism. Consider
+how quickly each option could restore service, the confidence in its expected benefit, its blast
+radius, and the consequences of failure or delay.
 
-Open the foundation, org, and space in Apps Manager matching the approved packet (UI controls vary by
-foundation; if absent or unclear, hand the release owner the target, action, backout, and readback
-for their approved pipeline/CLI — responders need not install `cf`). Never substitute **Restage** for
-an existing-droplet restart. Before classifying `cf restart` as fast-path, confirm it reuses the
-current staged droplet; an unstaged package or unknown droplet state requires the full gate (other
-confirmed already-live rollback paths stay eligible).
+Prefer the least disruptive effective option. Assess reversibility across application behavior,
+configuration, dependencies, data, and in-flight work. Consider whether the action could transfer
+pressure, amplify the failure, or introduce additional risk.
 
-| Situation | Action & gate (declared incident) | Apps Manager path | CLI / pipeline fallback (release owner confirms first) |
-|---|---|---|---|
-| Errors at bad deploy; prior app still live | Route remap (**Fast path**) | Inspect both apps' **Routes** (host, domain, path); map previous / unmap current | `cf map-route <prev> <domain> --hostname <app>` then `cf unmap-route <curr> ...` (confirm live/previous apps explicitly) |
-| Bad deploy with revisions enabled | Revision rollback (**Fast path**) | **Revisions** -> last good row (confirm **Redeploy** behavior with owner) | `cf revisions <app>` (row marked `deployable`) -> `cf rollback <app> --version <n>`. Creates a NEW higher revision `Rolled back to revision <n>`, reverting any env var changed since `<n>` (including mid-incident `set-env`), without changing bindings, routes, or instance count |
-| Rollout/canary still active | Abort active deploy (**Full gate**) | Confirm active deployment & pipeline cancel control | `cf cancel-deployment <app>` only while active — cancelling an active rollback restores the bad droplet! Does not revert vars/bindings |
-| Hung/wedged/leaking instances, no recent change | Restart stopgap (**Fast path** only if per-instance or rolling + serving headroom + existing droplet; else **Full gate**) | **Overview** -> confirm process/instance scope; never use Restage | Preferred: `cf restart-app-instance <app> <i> --process <type>` (0-based index, verify vs UI row) when survivors have headroom to hold one instance back for diagnostics. Whole-app `cf restart` drops all instances during startup (outage on single-instance/saturated apps -> full gate); `--strategy rolling` restarts non-web processes all at once after web |
-| Bad startup env var | Revert env + restart (**Full gate**) | **Settings** privately (never copy secret values into packet) | `cf set-env <app> KEY <old>` + `cf restart <app> --strategy rolling` (confirm consumer and droplet state first) |
-| Bad buildpack / staging config | Revert + restage (**Full gate**) | Approved pipeline / **Restage** (rebuilds droplet) | `cf set-env <app> KEY <old>` + `cf restage <app>` |
-| Load/capacity saturation | Scale out (**Fast path** instance count only) | **Overview** -> selected process **Scale** | `cf scale <app> --process <type> -i <count>` (CLI defaults to `web`). Unbinds App Autoscaler — add Follow-up to re-bind |
+Recommend stabilization when the expected benefit justifies the risk, even while root cause
+remains uncertain. When evidence is insufficient, identify the observation or decision needed
+to proceed.
 
-## Six decision rules
+Confirm the serving runtime from route evidence, the service card, or its owner. For Cloud Run,
+use `gcp-ops` to trace the failing hostname and path to the serving revision. Compare effective
+routing with the last known good configuration before recommending a traffic shift.
 
-1. **Reversible first:** Route remap / flag flip before restarts or irreversible queues/deletes.
-2. **Disposition perishable evidence:** Restart/restage discard heap, thread, and connection state;
-   scale-in drops instances. Before proposing, ask for capture or an explicit owner waiver; for
-   reported actions record capture, explicit waiver, or `unknown` (missing capture is never a
-   waiver). Hold one instance back when headroom exists; unknown headroom blocks fast-path restart.
-3. **One change at a time; separate execution, effective state, and recovery:** Compare signals
-   between actions. Evaluate user recovery strictly by the quoted agreement (exact operators,
-   tolerances, population, window, and user confirmation). Accept a qualifying window even if it
-   began before the action unless post-change start is required; never use readback time as start
-   time. One green sample does not prove sustained recovery. `sre-assistant` runs read-only checks
-   only.
-4. **Restart is not root-cause closure:** Keep causal hypotheses as owned follow-ups; `observability-engineer` owns post-incident detection improvements.
-5. **Record decisions with source, owner, and time** on the board or helper return packet.
-6. **Bind approval packet:** Target, artifact/config, command, blast radius, verification window &
-   stop criteria, rollback, human executor, monitoring owner, approver, and capture/waiver status.
-   In a declared incident, `production-change-gate` fast path governs blockers and ITO's TLC
-   envelope governs validity/identity (expired or outside-envelope actions need new approval).
+### Confirmed PCF applications
 
-## Read back an interrupted attempt
+Use Apps Manager first. Confirm foundation, org, space, app, process, route, and deployment
+state. Check **Deploys, scaling, and rollback** in `pcf-ops` before proposing commands. If a
+control is unclear or unavailable, give the release owner the target, action, backout, and
+verification steps for their approved pipeline or CLI.
 
-Reconcile unknown execution or disconnects before retrying: confirm effective flag/route/Cloud Run
-revision, or for PCF rollback verify completed deployment, intended droplet across instances, and any
-env-based mitigation the rollback might have reverted (creating revision `n+k` is expected; do not
-expect the revision number to equal `<n>`). Current state proves neither when a change landed nor
-causality; missing action readback is a history/causality gap and never erases an independent
-user-recovery receipt.
+| Situation | What decides the recommendation |
+|---|---|
+| Previous app still live | Confirm capacity and data compatibility. In **Routes**, preserve host, domain, and path. Verify the previous app serves the affected route before removing the current mapping. |
+| Revision rollback | Identify the target in **Revisions** and confirm its droplet is available. Check data compatibility and which mitigations restoring older settings could undo. |
+| Active deployment | Identify the direction. Canceling a rollback can restore the failing version. Environment and binding changes can remain. |
+| Stalled instances | Confirm process and instance in **Overview**. Fast-path restarts require rolling or per-instance scope, serving headroom, and no rebuild. Account for workers restarting together. Retain a diagnostic instance when feasible. |
+| Startup or staging failure | Distinguish startup settings, staging variables, and buildpack selection. Restaging rebuilds the droplet and requires the full gate. |
+| Saturation | Check the bottleneck, downstream capacity, deployment state, quotas, and autoscaling before proposing scale-out. Verify autoscaling afterward and assign any needed restoration. |
+
+## Approval and execution
+
+Use `production-change-gate` for the exact action. The human release owner executes.
+The fast path requires a declared incident and ITO approval in the active TLC. Renew expired
+approval or obtain new approval for any target, action, or executor outside its scope.
+
+A reversible flag change through its owner may qualify. Dependency failover, load shedding,
+deployment cancellation, and unknown artifact state require the full gate. Dropping queued
+or in-flight work is destructive.
+
+## Preparing and verifying mitigation
+
+Establish the target, prerequisites, expected outcome, monitoring, stop conditions, and recovery
+strategy. Preserve perishable diagnostic evidence or obtain an explicit human waiver before
+recommending a restart, restage, or scale-in. Record missing capture history as unknown.
+
+Include the exact command or diff, artifact or configuration, blast radius, verification window,
+backout, approver, executor, monitoring owner, and capture or waiver status. Record decisions
+with source, owner, and time. Compare signals between changes, one action at a time.
+
+Verify execution, effective system state, and customer recovery independently. Judge recovery
+against the agreed population, criteria, and window. Reassess the failure mechanism when a
+mitigation does not produce the expected improvement.
+
+Treat a timeout or disconnect as `UNKNOWN`. Block retries until the named reconciliation owner
+checks effective state and explicitly authorizes retry. Check the relevant flag, route, or
+serving revision. After a PCF rollback, verify deployment completion, the intended droplet
+across instances, and any configuration changes the rollback may have undone.
+
+Current state alone cannot establish when a change took effect or what caused recovery.
+Keep unresolved causes and action outcomes as owned follow-ups.

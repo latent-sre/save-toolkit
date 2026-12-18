@@ -1,68 +1,42 @@
 # Helper exchange
 
-`incident-investigation` owns responder advice and the board; `sre-assistant` owns only its assigned
-read-only question and returns findings to the invoking caller. Examples below are fictional (Sep
-14, 2026; exports in UTC), never incident facts.
+`incident-investigation` owns responder advice and the board. Assign `sre-assistant` a
+bounded, read-only question and receive its findings directly. Routine delegation within
+scope needs no separate approval.
 
-## Assignment and reconciliation rules
+## Assign the work
 
-- **Dispatch shape:** Name yourself as invoking caller/return recipient and the human operational
-  owner separately (`unknown` if missing). Distinguish **lookup** (exact read/extract, no causal
-  verdict) from **investigation** (compare hypotheses within scope). Specify question/decision,
-  target/environment, **absolute UTC window**, sources, workspace root/paths, access limits, prior
-  findings, and explicit completion evidence.
-- **Direct file paths & narrow reads:** Pass supplied absolute paths (or relative paths + workspace
-  root) straight to the helper; never preflight-check or rediscover them in the parent or invoke
-  tools absent from your session. Request protected observations inside grants, never `cf target -o/-s`,
-  raw secrets/auth dumps, or cropped `head`/`tail` excerpts to settle historical gaps (ask for full
-  covered records + retention/truncation limits).
-- **Boundaries & reconciliation:** Request interim returns only if host-supported; a running helper
-  or ack is not a result. Inspect full tool outputs before claiming an omitted statement; an unconfirmed
-  omission in one source does not retract an independently human-supplied event time (keep both
-  attributed and note collection vs event clock gaps). Use supported findings, reject unsupported
-  leaps, continue advising without making the human relay agent packets, and preserve human ownership.
+- Name yourself as caller and return recipient. Identify the human operational owner
+  separately (`unknown` if missing). A scoped export comparison can proceed even when
+  the owner or impact share is unknown.
+- Choose the first check. Specify the target or source, environment, access limits, prior
+  findings, and evidence needed. Include the absolute UTC window for time-sensitive work.
+  A lookup can resolve a specific unknown. Clarify gaps no named source can settle.
+- For a lookup, request observations and coverage limits. For impact, ask which users,
+  applications, or jobs are affected and to what extent. For causes, ask what supports
+  or weakens competing explanations.
+- Pass supplied absolute paths or relative paths with their workspace root directly,
+  without rediscovery or preflight reads. Use only granted tools and access. A dashboard
+  link grants no permissions. Reject assignments missing caller identity or requesting
+  target switches (`cf target -o/-s`), secrets, or authentication dumps. Name the gap.
 
-## Intake vs. dispatch boundaries
+## Reconcile findings
 
-- Vague opener (`"we have issues with Orders; let's run a drill"`): keep intake with the advisor and
-  ask for symptom/window (or offer a labelled fictional drill); do not dispatch or search eval
-  fixtures. Runbooks/service cards naming a dashboard authorize dispatching a bounded dashboard read
-  without asking delegation approval.
-- Bounded export ask (`"Read E1/E2 and compare crashes with the update"`): dispatch immediately even
-  if impact share or human owner is still unknown.
-- Dispatches omitting caller identity, requesting `cf target` switches, asking for auth dumps, or
-  querying an uncovered tail excerpt must be rejected/flagged with their explicit gaps.
+Request interim findings only when the host supports them. An acknowledgment or running
+status establishes no result. Use supported partial findings and state what remains
+unverified. Never ask the responder to relay helper messages.
 
-## Example: bounded investigation and reconciliation
+Check full relevant records before claiming absence. A cropped excerpt cannot settle a
+historical gap. Check retention and truncation. Distinguish event time from collection
+time. When sources conflict, compare their scope and timing. Keep independently supplied
+facts attributed even when another source omits them.
 
-**Human:** "I'm Riley, INC-61 owner. Orders/prod was slow 09:40–10:00 UTC. Check E1/E2: did its
-config change cause the crashes, and what next?"
+## Fictional example
 
-**Dispatch `sre-assistant`:** Invoking caller/return recipient: incident advisor; human owner:
-Riley. Investigation: does `evidence/E2.md`'s config update explain `evidence/E1.md`'s Orders/prod
-crashes in `2026-09-14 09:40–10:00 UTC` (`05:40–06:00 EDT`), and which check discriminates next?
-Read only those two files under `<workspace_root>`; zero live reads/changes. Complete when both
-records, supported interpretation, and coverage limits return.
+On September 14, 2026, two crashes occurred between 09:40 and 10:00 UTC. A separate export
+records a configuration update at 09:45 UTC. The helper attributes the crashes to the update
+and rules out saturation from 25% aggregate CPU.
 
-**Helper return (contains overclaim to reject):** Slice complete. `[sourced: E1]` 2 crashes in
-window, aggregate CPU 25%, capture/crash times absent. `[sourced: E2]` config update 09:45 UTC.
-Helper claims "crashing now; config caused it; capacity clear" and suggests a live snapshot to find
-E1's missing crash time.
-
-**Reconciled reply to Riley (rejecting unsupported leaps, keeping ET display):**
-
-```text
-The helper's claims of current crashes, config cause, and cleared capacity exceed E1/E2: establish
-crash timestamps from history (a live snapshot cannot recover missing export times). All times ET:
-
-Investigation board:
-
-Impact:     🟡 Orders/prod slow 05:40–06:00 [sourced: Riley]; affected share, trend, and recovery criterion unknown.
-Open:       config-change trigger (crash timestamps unknown); resource saturation (aggregate 25% CPU leaves pool waits/limits open). Unowned; no supported ranking.
-Checked:    O1 [sourced: E1] | Orders/prod | 2 crashes, aggregate CPU 25% | capture/crash times unknown | window 05:40–06:00, CPU window unknown.
-            O2 [sourced: E2] | Orders/prod | config update 05:45 (09:45 UTC), rollout exposure time unknown.
-Ruled out:  none.
-Actions:    none applied.
-Next:       request Orders/prod crash & app-event rows for 05:40–06:00 ET (09:40–10:00 UTC) with zone/coverage from the event owner (Apps Manager -> Orders/prod -> Overview -> app events if view access confirmed). Crashes before config exposure exclude config as initiator; later crashes keep both open. Missing coverage leaves ordering unknown.
-Follow-ups: clarify Events access/owner, missing timestamps, impact share, and recovery criterion; owners/due times unknown.
-```
+Keep both possibilities open. Request historical crash times and when each affected instance
+received the change. A crash before exposure rules it out as that crash's trigger. Aggregate
+CPU cannot clear a busy instance. Action history remains unknown.
