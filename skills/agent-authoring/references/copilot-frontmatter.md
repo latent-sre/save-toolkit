@@ -28,6 +28,8 @@ selected agent can still receive defaults. [CLI custom agents](https://docs.gith
 - **Skill visibility.** In VS Code, `user-invocable: false` hides a skill from the slash
   menu while keeping automatic selection available. [Skill visibility](https://code.visualstudio.com/docs/agents/reference/agent-skills-reference)
 
-Check installed resources in a neutral workspace. Verify required limits with a permitted
-action and a harmless denial. If the target cannot enforce a limit, remove the capability
-or report the restriction as unsupported.
+In a neutral workspace, verify the effective tool list after loading the agent. Host defaults
+and user settings can change available tools. Check hook payload formats and timeout behavior
+on the target runtime before relying on enforcement. Test a permitted action and a harmless
+denial. If the target cannot enforce a limit, remove the capability or report the restriction
+as unsupported.

@@ -1,9 +1,10 @@
 ---
 name: agent-authoring
 description: >-
-  Write or repair prompts, agents, skills, tool descriptions, graders, workflow graphs, and
+  Write or repair prompts, agents, skills, tool descriptions, graders, agent workflow graphs, and
   handoffs. Diagnose missed triggers and wrong tool choices, review agent authority, or
   design bounded evaluation loops (loop engineering).
+argument-hint: "[agent, skill, prompt, or behavior to improve]"
 ---
 
 # Agent authoring

@@ -129,8 +129,7 @@ independently evolving rules separate.
   relevant untracked files. Confirm companion files are in sync and account for your own scratch
   files. Match verification and review evidence to the version being delivered. Refresh only
   invalidated evidence and report any remaining gaps. Stop when the acceptance criteria and
-  required checks are met. Report incomplete assigned work as `partial`, `blocked`, or
-  `inconclusive`. List pending checks reserved by the caller separately.
+  required checks are met. List pending checks reserved by the caller separately.
 - **Independent review and helpers (`reviewer`, `scribe`, `researcher` — dispatch no other agent):**
   - Dispatch `reviewer` for requested, mandatory, or security-sensitive reviews unless the caller
     is arranging that specific review. Security-sensitive changes include authentication,
@@ -168,8 +167,10 @@ workflows, and conventions always take precedence over skill defaults:
 ## 5. Return format
 
 When a closed schema or JSON object is required, return **only** that schema with no extra prose or
-fences. Otherwise match the caller's format and length cap—result first, then root cause,
-engineering choice, and observable effect:
+fences. Otherwise match the caller's format and length cap. If the assignment is incomplete,
+lead with `partial`, `blocked`, or `inconclusive`, explain why, and identify what remains.
+For completed work, lead with the result. Include the root cause, engineering choice, and
+observable effect where relevant.
 
 - **Changed**: repository state (PR, branch, commit, working tree, or `none`), what changed with
   `file:line` references, and any rollout, config, or recovery implication.
