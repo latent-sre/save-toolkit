@@ -50,5 +50,7 @@ Use ADC with `roles/telemetry.writer`, Service Usage Consumer, and a quota proje
   survive, and truncation discards the oldest unsent samples.
 - **`loki.write`** retries with backoff (`500ms → 5m`, 10 retries, retries on 429) and then **drops
   the batch**, logging `"final error sending batch, no retries left, dropping data"`.
-- Check `/-/ready` and accepted/refused/dropped/queued/sent/failed counters per signal, and verify
-  changed routes with a bounded non-production canary query at the destination store.
+- Check `/-/ready` and receiver health. For each signal, compare accepted/refused counts,
+  processor `incoming_items`/`outgoing_items`, drops, queue depth, and exporter sent,
+  send-failed and enqueue-failed counts. Verify changed routes with a bounded non-production
+  canary query at the destination store.

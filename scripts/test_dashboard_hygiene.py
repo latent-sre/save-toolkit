@@ -20,6 +20,8 @@ import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from testkit import load_path
 
@@ -220,6 +222,10 @@ class RuleMutationTest(unittest.TestCase):
             ("sum(rate(http_requests_total[5m]))", "target-rate-interval", True),
             # $__interval is the exact mistake the rule exists to catch; it must not satisfy it.
             ("sum(rate(x_total[$__interval]))", "target-rate-interval", True),
+            ("rate(x_total[${__rate_interval}])", "target-rate-interval", False),
+            ("irate(x_total[ ${__rate_interval} ])", "target-rate-interval", False),
+            ("rate(x_total[$__rate_interval_bad])", "target-rate-interval", True),
+            ("rate(x_total[${__range}])", "target-rate-interval", True),
             # Shipped defect: the rule asked whether $__rate_interval appeared ANYWHERE in the
             # expression, so a compound query passed on the strength of its first call.
             ("rate(a_total[$__rate_interval]) + rate(b_total[5m])", "target-rate-interval", True),
@@ -298,6 +304,14 @@ class StructureTest(unittest.TestCase):
         self.assertNotIn("panel-units", fired)
         self.assertNotIn("panel-no-targets", fired)
         self.assertNotIn("panel-description", fired)
+
+    def test_only_reused_panel_ids_trigger_review(self) -> None:
+        model = clean_model()
+        panel = model["panels"][0]
+        model["panels"].extend([{**panel, "id": 2}, {**panel, "id": None}, {**panel, "id": None}])
+        self.assertEqual(set(), rules_fired(model))
+        model["panels"][1]["id"] = panel["id"]
+        self.assertEqual({"duplicate-panel-id"}, rules_fired(model))
 
     def test_check_refuses_panels_it_cannot_traverse(self) -> None:
         # check() descends through the walk validation uses, so a caller that skips validation gets
@@ -391,6 +405,8 @@ class PromqlAnalysisTest(unittest.TestCase):
     def test_unresolved_templates_are_reported_without_guessing_values(self):
         for expression, rules in (
             ('increase(requests_total[$__range])', []),
+            ('increase(requests_total[${__range}])', []),
+            ('rate(a_total[${__rate_interval}]) + rate(b_total[5m])', ["target-rate-interval"]),
             ('rate(a_total[$__rate_interval]) + rate(b_total[5m])', ["target-rate-interval"]),
             ('rate(a_total[${window:raw}])', ["target-rate-interval"]),
             ('up{host="[[host]]"}', []),
@@ -486,6 +502,37 @@ class JsonReportTest(unittest.TestCase):
         }], report["findings"])
         self.assertEqual(report, self._report(json.dumps(model), 0, "--quiet"))
 
+    def test_duplicate_ids_include_rows_and_keep_other_findings(self) -> None:
+        model = clean_model()
+        panel = model["panels"][0]
+        model["panels"].append({"type": "row", "id": 2, "panels": [{**panel, "title": "Other", "targets": []}]})
+        report = self._report(json.dumps(model), 1)
+        self.assertEqual(2, report["panel_count"])
+        findings = {finding["rule"]: finding for finding in report["findings"]}
+        self.assertEqual({"duplicate-panel-id", "panel-no-targets"}, set(findings))
+        duplicate = findings["duplicate-panel-id"]
+        self.assertEqual("review", duplicate["severity"])
+        self.assertIn("$.panels[0]", duplicate["detail"])
+        self.assertIn("$.panels[1].panels[0]", duplicate["detail"])
+
+        model["panels"][1]["panels"] = []
+        model["panels"][1]["id"] = panel["id"]
+        report = self._report(json.dumps(model), 1)
+        self.assertEqual(1, report["panel_count"])
+        self.assertEqual(["duplicate-panel-id"], [f["rule"] for f in report["findings"]])
+
+    def test_v2_duplicate_ids_identify_both_elements(self) -> None:
+        model = v2_model()
+        model["elements"]["other"] = copy.deepcopy(model["elements"]["panel-1"])
+        items = model["layout"]["spec"]["rows"][0]["spec"]["layout"]["spec"]["items"]
+        items.append(copy.deepcopy(items[0]))
+        items[1]["spec"]["element"]["name"] = "other"
+        report = self._report(json.dumps(model), 1)
+        self.assertTrue(report["ok"])
+        self.assertEqual(["duplicate-panel-id"], [f["rule"] for f in report["findings"]])
+        self.assertIn("panel-1", report["findings"][0]["detail"])
+        self.assertIn("other", report["findings"][0]["detail"])
+
     def test_v2_models_are_mapped_and_every_rule_still_applies(self) -> None:
         for wrapped in (False, True):
             with self.subTest(wrapped=wrapped):
@@ -504,11 +551,44 @@ class JsonReportTest(unittest.TestCase):
         self.assertEqual({"panel-units", "target-rate-interval", "template-all-value"},
                          {finding["rule"] for finding in report["findings"]})
 
+    def test_full_reader_output_checks_the_native_v2_dashboard(self) -> None:
+        resource = v2_model(wrapped=True)
+        legacy = {"meta": {"apiVersion": resource["apiVersion"]}, "dashboard": clean_model()}
+        grafana = Mock(organization=1)
+        grafana.read.side_effect = [legacy, resource]
+        result = hygiene.reader._dashboard(grafana, SimpleNamespace(uid="checkout-health", panel=None))
+        self.assertEqual(self._report(json.dumps(resource), 0), self._report(json.dumps(result), 0))
+
+        # The saved resource can change independently of the reader's derived panel view.
+        result["dashboard"]["spec"]["elements"]["panel-1"]["spec"]["data"]["spec"]["queries"] = []
+        report = self._report(json.dumps(result), 1)
+        self.assertEqual(["panel-no-targets"], [finding["rule"] for finding in report["findings"]])
+
+    def test_malformed_v2_fields_return_a_single_structured_error(self) -> None:
+        for field in ("layout", "variable", "transformation"):
+            with self.subTest(field=field):
+                spec = v2_model()
+                if field == "layout":
+                    spec["layout"]["kind"] = []
+                elif field == "variable":
+                    spec["variables"][0]["kind"] = {}
+                else:
+                    data = spec["elements"]["panel-1"]["spec"]["data"]["spec"]
+                    data["transformations"] = [{"group": "reduce", "spec": ["bad"]}]
+                report = self._report(json.dumps(spec), 2)
+                self.assertEqual(["unsupported_v2"], [error["code"] for error in report["errors"]])
+                self.assertIn("invalid_panel_tree", report["errors"][0]["detail"])
+                self.assertIsNone(report["panel_count"])
+
     def test_invalid_and_unsupported_inputs_return_json_errors(self) -> None:
         for content, code, detail in (
             (None, "input_read_error", "cannot check"),
             ("{", "invalid_json", "cannot check"),
             (json.dumps({"panels": [None]}), "invalid_shape", "$.panels[0]"),
+            (json.dumps({"meta": {}, "dashboard": {"apiVersion": "dashboard.grafana.app/v2", "spec": []}}),
+             "invalid_shape", "$.dashboard.spec"),
+            (json.dumps({"ok": True, "operation": "dashboard", "dashboard": {"uid": "demo"},
+                         "panel_id": 1, "panel": clean_model()["panels"][0]}), "unsupported_model", "no `panels` key"),
             (json.dumps({"title": "v2", "elements": {}, "layout": {}}),
              "unsupported_v2", "dashboard-linter"),
             (json.dumps({"title": "v2", "elements": {}, "layout": {"kind": "CanvasLayout", "spec": {"items": []}}}),

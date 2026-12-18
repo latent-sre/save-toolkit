@@ -1,9 +1,8 @@
 # Dashboard design, reading, review, and visual verification
 
-Resolve the UID via bounded search, read the stored model and panel queries, and confirm live query
-and visual evidence separately. Repository exports never authorize live writes, and summaries
-select panels rather than proving service health. See [HTTP API](./http-api.md#dashboard-model-and-edit-rules)
-for JSON schema details and [HTTP API change loop](./http-api.md#dashboard-change-loop) for writes.
+For live reads, resolve the UID with bounded search and inspect the stored model and queries.
+Exports grant no write authority. See [model rules](./http-api.md#dashboard-model-and-edit-rules)
+and the [change loop](./http-api.md#dashboard-change-loop).
 
 ## Reading and interpreting panels
 
@@ -18,6 +17,12 @@ for JSON schema details and [HTTP API change loop](./http-api.md#dashboard-chang
 Design-only requests need no live access or change workflow. Use `stack-profile` to identify
 data sources and `obs-analysis` for query and SLO semantics. `observability-engineer` implements.
 
+Put the evidence for the reader's main decision first. Order supporting panels by the questions
+that follow and omit redundant ones. Choose visualizations that reveal the relevant trends,
+comparisons, distributions, or exceptions. Label relevant units and thresholds. Make abnormal
+conditions clear even without color. For triage, show who is affected, how severely, and how impact
+changes over time. Preserve the time range and relevant filters in links to supporting evidence.
+
 - Distinguish no traffic, zero, missing telemetry, and query failure; never fill an error ratio or
   numerator with `or vector(0)` or null-to-zero. For scrape presence, use
   `count(up{job="<job>"} == 1) or on() vector(0)` after confirming labels (native OTLP push has no
@@ -30,27 +35,25 @@ data sources and `obs-analysis` for query and SLO semantics. `observability-engi
 
 ## Sharing, access, and editor changes
 
-- **Roles & inheritance:** **Viewer** views dashboards/folders; **Editor** creates/edits within
-  permitted folders; **Admin** manages org settings, datasources, and permissions. Confirm actual
-  grants rather than inferring them from roles; dashboard permissions inherit from their **folder**
-  (and moving folders alters inherited permissions).
+- **Access.** Check effective grants and inherited folder permissions. Recheck after a move.
 - **Snapshots & library panels:** **Snapshots** embed queried data outside dashboard permissions
   (data-egress risk: scrub and set expiry, or share an access-controlled live link with window,
   `var-<name>`, and timezone). Inventory all consumers before editing a shared **library panel**.
-- **Provisioned ownership:** Version-history restores endure only on unmanaged dashboards;
-  **provisioned** or tool-managed dashboards (`provisioned: true`, even when `canSave: true`, or
-  `canSave: false`) revert on reconciliation and must change in their **owning source**.
+- **Ownership.** `meta.canSave` reports permission. Check provisioning records and manager metadata
+  independently. Change or restore managed dashboards through their owning source, even when writable.
 
 ## Read-only review and static hygiene
 
-1. **Discover & inspect ownership:** Run [HTTP API preflight](./http-api.md#preflight-api-families-and-stored-version)
-   and check `meta.provisioned` / `meta.canSave` (or `grafana.app/managedBy`). Reviews stay
-   read-only (`Apply repairs now: NO`); never create snapshots, restore, or request write grants.
-2. **Offline hygiene:** Run stdlib-only [dashboard_hygiene.py](../scripts/dashboard_hygiene.py)
-   (`python "<absolute-installed-path>/dashboard_hygiene.py" dashboard.json --format json`, with
-   `grafana_read.py` beside it for V2 mapping; exit `0` = no review-required findings, `1` = review
-   required, `2` = uncheckable/`unsupported_v2`). Resolved **fixed datasource UIDs** are an advisory
-   **portability warning**, not a broken datasource; `_total` is a heuristic, not type evidence.
+1. For live reviews, run [preflight](./http-api.md#preflight-api-families-and-stored-version).
+   Keep reviews read-only (`Apply repairs now: NO`). Never create snapshots, restore,
+   or request write grants.
+2. **Offline hygiene.** Use a dashboard export or save the full `grafana_read.py dashboard`
+   response (omit `--panel`) as `dashboard.json`. Run the stdlib-only [checker](../scripts/dashboard_hygiene.py)
+   with `grafana_read.py` beside it for V2 mapping.
+   `python "<absolute-installed-path>/dashboard_hygiene.py" dashboard.json --format json`
+   exits `0` for no review-required findings, `1` for review required, or `2` for uncheckable input.
+   Resolved fixed datasource UIDs flag portability concerns. Verify metric types before acting
+   on a `_total` suffix.
 3. **Sample queries & visuals:** Exercise bounded `POST /api/ds/query` checks with real variables
    and classify defects, portability/advisory notes, and unverified heuristics by count.
 

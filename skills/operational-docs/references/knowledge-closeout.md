@@ -23,8 +23,8 @@ a reviewable repository change or a tracked, owned handoff. Use the
    `[unverified]`). Missing, unresolved, ambiguous, or mismatched binding permits no `prepared`
    diff; changes remain `proposed` or `blocked`. Never derive binding from `.git/` contents.
 2. **Inventory before creating.** Locate the owning artifact and affected links across service
-   cards, alert cards, indexes, runbooks, postmortems, and alert definitions; update stable IDs and
-   links instead of creating duplicates.
+   cards, alert cards, indexes, runbooks, postmortems, and alert definitions. Preserve stable IDs.
+   Link to definitions and procedures from cards and indexes without copying queries or commands.
 3. **Bind claims to evidence.** Label each discovery by its weakest supporting evidence (`[sourced]`
    or `[unverified]`), preserving both sides of any conflict with a resolution owner.
 4. **Disposition consequences.** Check runbook, postmortem, service card, alert card, knowledge
@@ -44,7 +44,7 @@ a reviewable repository change or a tracked, owned handoff. Use the
 | Observed event | Required disposition |
 |---|---|
 | Component approved or materially changes | Create/update its service card and knowledge index, disposition its runbook, and propose missing alert, runbook, ownership, dependency, recovery, or SLO work. |
-| Component decommissioned | Set service card and index lifecycle to `retired` with date and authorization in `Lifecycle since / record`. Retire alert cards and runbooks used only by this component (carry alert status to its index row and retain records); keep shared records usable or leave unclear retirement open with owner and check. |
+| Component decommissioned | Set the service card and index lifecycle to `retired`. Record the date and authorization in the card's **Change log** and the index's **Lifecycle since / record**. Retire only dedicated alert cards and runbooks, retaining their records and updating alert index status. Preserve shared records. Assign an owner and next check for uncertain cases. |
 | Audit finds operational gap on unchanged component | Disposition affected cards, index, and runbook; record the dated verdict in open gaps and recent updates as `[sourced]` to the audit; never advance `last_verified`. |
 | Only documentation is wrong | Patch the owning artifact and affected links from dated evidence (`[sourced] <ID>: ...` on the claim line); preserve `last_verified` and `last_reviewed`, with no unrelated edits. |
 | Alert approved or materially changes | Create/update its alert card and index row (aligning `status` / `Documentation status`), link the service card and authoritative definition, and disposition service card and runbook. A paging alert without a valid approved runbook stays `proposed` even if already paging. |
@@ -54,20 +54,21 @@ a reviewable repository change or a tracked, owned handoff. Use the
 
 ## Provenance, gaps, and output
 
-- **Alert definition provenance:** Link the actual provisioning owner — source-managed definitions
-  use `<repo-path>@<exact-short-or-full-revision>` (`definition_version` set to that revision);
-  API-owned alerts use the API resource locator/UID plus supplied state/readback receipt
-  (`source_receipt`) and version evidence (an absent API version keeps `definition_version: null`
-  and `Version evidence: [unverified] unknown`). A committed recovery export is evidence/recovery
-  material, not the provisioning owner, when the rule is API-owned. Keep the `[sourced] <ID>`
-  marker on the same line as the provenance claim.
-- **Documentation vs. runtime status:** Alert card `status` and the index status column describe KB
-  record readiness; report observed provisioning, enablement, and page delivery separately in
-  **Open knowledge gaps** (in the index, or the component card if the index has none) with gap,
-  artifact, status, owner, tracking link, and evidence label. When no diff can be prepared,
-  `Follow-up:` names the tracker reference or who will file it.
-- **Review stamps and production changes:** Fill `Reviewer` and `Reviewed change` only from
-  evidence that advances `last_reviewed`. Any production recommendation includes urgency, change
+- **Alert definition provenance.** Point `source_definition` and **Authoritative definition** in
+  the alert card's **Signal summary** to the provisioning owner. Use `<repo-path>@<exact-short-or-full-revision>`
+  for source-managed rules or the API locator and UID for API-owned rules. Link the supplied
+  readback receipt for API-owned rules. A committed recovery export is only supporting evidence.
+  In **Definition version**, record the exact revision or API version, or `[unverified] unknown`
+  if unavailable. Keep `[sourced] <ID>` on the same line as each sourced claim.
+- **Record readiness and live state.** Align the alert card's `status` with the index's
+  **Documentation status**. In **Observed provisioning and paging**, distinguish
+  provisioning, enablement, and page delivery using dated evidence. Record discrepancies in the
+  index's **Open knowledge gaps** or, if absent, the service card's **Known risks and open gaps**.
+  Include the affected artifact, status, owner, tracking link, and evidence label. When no diff
+  can be prepared, `Follow-up:` names the tracker reference or who will file it.
+- **Review stamps and production changes.** Fill the card's **Reviewer** and the index's
+  **Reviewed change** only from evidence that advances the respective `last_reviewed`.
+  Any production recommendation includes urgency, change
   tier, human approval need (Tier 2/3), verification, and rollback/recovery.
 - **Output:** Lead with the discovery and course of action, reusing the Follow-ups record, and
   state: (1) target, revision, checkout binding, trigger, and owner; (2) evidence and conflicts;

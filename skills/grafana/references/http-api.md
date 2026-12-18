@@ -7,8 +7,11 @@
 ## Dashboard change loop
 
 1. **Preflight & discover** ([preflight](#preflight-api-families-and-stored-version)); prove UID absence before create.
-2. **Read & export** at the pinned stored version (`live.json`); stop if `meta.provisioned: true`,
-   `meta.canSave: false`, or `grafana.app/managedBy` lacks `grafana.app/managerAllowsEdits: "true"`.
+2. **Read and export** at the pinned stored version (`live.json`). Stop direct edits if
+   `meta.canSave: false`, write permission is unconfirmed, or ownership is unclear.
+   Check provisioning records and `grafana.app/managedBy` even when `meta.provisioned: false`.
+   If `meta.provisioned: true` or an external manager owns the dashboard, change it through
+   the owning source even when `grafana.app/managerAllowsEdits` permits edits.
    Keep `uid`, drop numeric `id`, and strip app-platform `status`/`resourceVersion`/`generation`.
 3. **Edit only the requested diff**, keeping unknown fields and stored version ([model rules](#dashboard-model-and-edit-rules)).
 4. **Validate offline** via [dashboard_hygiene.py](../scripts/dashboard_hygiene.py) (`dashboard-linter`
@@ -54,12 +57,17 @@ grants before creating (empty search without `dashboards:read` != empty instance
 | `v1`, `v1beta1` | Classic `schemaVersion` 42 (`v1beta1` reports `v1`; app-platform strips `spec.uid`/`version`, mints `metadata.uid`) |
 | `v2alpha1`, `v2beta1`, `v2` | V2 `elements`, `layout`, `variables[]`, `cursorSync`, `timeSettings`; read live V2 instead of guessing |
 
-**Classic panel shape:** Keep published `uid` (<=40 chars); set `id: null` on create; new panels need
-unique numeric `id`, `"gridPos"`, explicit `"unit"` (e.g., `"s"`), `"noValue"`, thresholds, typed
-variable datasource (`{"type": "prometheus", "uid": "${datasource}"}` or `${metrics_source}`), and
-`$__rate_interval` rate queries (e.g., `histogram_quantile(0.99, sum by (le) (rate(<metric>_bucket{...}[$__rate_interval])))`).
-Use `${var:regex}` for regex filters; keep `current` unpinned in portable exports. New-dashboard rules:
-[dashboard design](./dashboard-reading.md#dashboard-design).
+**Classic dashboards.** Keep the published `uid` (up to 40 characters). Set `dashboard.id` to
+`null` on creation. Give each new panel a unique numeric `id` and valid `gridPos`. Choose
+`unit` (e.g., `"s"`), `noValue`, and datasource settings to suit the
+[panel's purpose](./dashboard-reading.md#dashboard-design). Use thresholds only where an
+operational limit or service objective gives them meaning.
+
+For switchable sources, use a typed reference like `{"type": "prometheus", "uid": "${datasource}"}`
+with a general or purpose-specific UID variable (e.g., `${metrics_source}`).
+Use `${var:regex}` for regex filters and keep `current` unpinned in portable exports.
+For PromQL rates that should adapt to panel resolution, use `$__rate_interval`, as in
+`histogram_quantile(0.99, sum by (le) (rate(<metric>_bucket{...}[$__rate_interval])))`.
 
 ## Create, import, update, and folders
 
