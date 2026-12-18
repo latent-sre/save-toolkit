@@ -46,6 +46,18 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   canary percentage weights, quota overlap, `-f` prompts, and rolling rollback quota.
   `akamai-edge` marks staging `curl` and activations human-executed, tracks DataStream 2
   `client_aborts`, and avoids hardcoding Splunk for SIEM/DataStream destinations.
+- `cicd-github` separates PCF pre-deploy revision discovery from `cf push` so failed or
+  cancelled deploys retain rollback outputs, promotes tested build artifacts instead of
+  rebuilding `main`, rejects Docker manifest paths in the validator, and replaces an
+  internal eval token with plain handoff guidance.
+- `api-craft` clarifies Celery `task_reject_on_worker_lost` crash-loop bounds outside
+  `max_retries` and Redis `visibility_timeout`. `go-craft` notes `sqlc`'s SQL Server
+  support and type caveats. `frontend-craft` distinguishes nginx `always` on security
+  headers from immutable asset caching, scopes `Access-Control-Expose-Headers` to
+  cross-origin APIs, and updates OpenAPI/Vue TypeScript isolation for TS 7.1+.
+  `python-craft` allows adopting newer stable Python above the 3.14 floor, notes locked
+  `uv audit`, and clarifies that `uv run --isolated --resolution lowest-direct` still
+  rewrites `uv.lock`.
 - Grafana reads report failed conversions and redirects. The checker flags unresolved library
   panels and unknown datasource types as coverage gaps. The PowerShell wrapper keeps one JSON
   result when callers merge output streams.
