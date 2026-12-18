@@ -1,69 +1,43 @@
-# Akamai Property Manager as code — versions, activation, rollback
+# Property changes and recovery
 
-Apply the [parent activation/authority rules](../SKILL.md).
+Follow the [approval and execution boundaries](../SKILL.md). Work from the active version and
+identify the proposed version, hostname, CP code, network, owner and source of truth.
 
-## The change unit: a property version
+## Review the effective change
 
-Editing a property version prepares it; activation changes staging or production:
+Check matching criteria, parent conditions, rule order and overrides on an affected request and
+a control. Estimate the effect of cache key or TTL changes on offload and origin load. Check
+debug access after relevant changes. For managed properties, use the owning configuration workflow.
 
-- **Staging** activations usually finish within **3 minutes** (smaller network, no end-user
-  traffic). Resolve the staging edge hostname (the edge hostname with `-staging` before the final
-  `.net`, e.g. `<host>.edgekey-staging.net`) to an IP, then have the human verify the **public
-  property hostname** against that IP to preserve `Host`, SNI, and TLS verification (raw `curl` is
-  human-run and blocked under `readonly-guard.py`):
-  `curl --resolve '<public-host>:443:<staging-ip>' 'https://<public-host>/<safe-path>' -D - -o /dev/null`.
-  Verify `X-Akamai-Staging` in the response (`ESSL` for Enhanced TLS, `EdgeSuite` for Standard
-  TLS); requesting the edge hostname directly tests the wrong host.
-- **Production** activation updates live-traffic servers first, then the remaining network
-  ("Pending - Full Rollout"); users mapped to new edge locations can still receive the previous
-  configuration during rollout. Normal estimate is up to **15 minutes**; exceptions take up to
-  **60 minutes** (changes to >10 hostnames at once, custom/advanced configurations requiring Akamai
-  intervention, or legacy Configuration Manager hostname migrations).
+## Verify staging and production
 
-## Rollback — check eligibility as well as time
+Have the human verify the activated staging version against the public hostname. Use the
+verified staging address to preserve the host, SNI and TLS checks. For example, the human can run
+`curl --resolve '<public-host>:443:<staging-ip>' 'https://<public-host>/<safe-path>' -D - -o /dev/null`.
+Confirm `X-Akamai-Staging` and share only sanitized results.
 
-- **Fast Fallback, when eligible:** available for **60 minutes** after full rollout. Read the
-  current activation's `fallbackInfo` (`canFastFallback`, `fallbackVersion`,
-  `fastFallbackExpirationTime`) and pass `useFastFallback` on
-  `POST /papi/v1/properties/{propertyId}/activations` while eligibility and expiry permit. First
-  activations, hostname-set changes, and the 60-minute activation exceptions cannot use Fast Fallback.
-- **Unavailable or expired:** activate a known-good previous version and budget the full activation
-  time (or prepare an alternative recovery path for a first activation).
+Before production, give the release owner the exact diff, affected traffic, staging evidence,
+expected behavior, monitoring, abort criteria and recovery path. A local sandbox cannot replace
+staging. Track activation through full rollout. Check fresh responses from affected regions and
+a control, since old and new versions can coexist during rollout. On a missing receipt, have the owner
+read back activation state before deciding whether a retry is safe.
 
-## Property change packet
+## Recovery
 
-Include the version diff, staging verification evidence, hostname/CP-code blast radius, exact
-post-activation check, and verified rollback path (eligible Fast Fallback or known-good previous
-version) for the human release owner under `production-change-gate`.
+Check the activation's `fallbackInfo` for `canFastFallback`, `fallbackVersion` and
+`fastFallbackExpirationTime`. Confirm the previous version is suitable and eligibility is current
+before proposing Fast Fallback. Otherwise allow for a full activation of a known-good version.
+For a first activation, establish an alternative recovery path before proceeding.
 
 ## Cache purge
 
-Give the human release owner the exact URLs, cache tags, or CP code, method, network, expected
-origin load, and verification check:
+Specify the network explicitly. Select the narrowest effective URL, cache tag or CP code.
+Confirm the origin serves the intended version and can handle refetches before purging.
 
-| Choice | Default | Why |
-|---|---|---|
-| Method | **Invalidate** (default): next request revalidates with origin (`If-Modified-Since`); edge can serve stale content if origin is unreachable when configured | **Delete** removes the object and increases origin load/bandwidth more than invalidate; reserve for compliance/copyright removal where stale serving is unacceptable |
-| Scope | Narrowest covering scope: URL → cache tag → CP code (or ARL) | Wide scope revalidates everything under it at once — state expected origin load |
-| Network | `staging` to rehearse; `production` (API default) for live traffic | A production purge has no undo; origin refetches the content |
+- **Invalidate** for normal updates. Subsequent requests revalidate. Stale service may remain
+  possible during origin failures depending on configuration.
+- **Delete** when a stale response would be unacceptable. Plan for the added origin load.
 
-Verify with an [enhanced debug request](./edge-triage.md#cache-status-via-debug-headers): expect a
-refresh (`TCP_REFRESH_*`) at a hop that held an invalidated copy, or `TCP_MISS` where deleted.
-
-## Config-as-code paths
-
-- **Terraform:** property provisioning requires rule format ≥ `v2023-01-05`; `cli-terraform`
-  exports an existing property to configuration plus an import script.
-- **Akamai CLI `property-manager`:** local snippet-based editing and multi-environment pipelines
-  (last release v0.7.8; check maintenance before adopting).
-- **Akamai Sandbox:** tests a development rule tree locally on the host/port in
-  `sandboxServerInfo`; supports iteration but does not replace staging validation.
-
-## Review checklist for a property diff
-
-- **Cache-key (`X-True-Cache-Key`) and TTL changes:** move offload and can stampede origin on
-  activation; state expected offload delta.
-- **Rule evaluation order:** conflicting behaviors use the **bottom-most match**; complementary
-  behaviors accumulate, and a child rule applies only when its parent matches.
-- **Debug behaviors:** when rotating Enhanced Debug keys, `disablePragma`, or GRN settings, confirm
-  debug access remains available after activation.
+A production purge has no undo. If the outcome is unknown, reconcile it before retrying.
+Verify the returned content on the affected route and check origin health. Use [cache status by hop](./edge-triage.md#cache-status-via-debug-headers) as
+supporting evidence. A completed purge alone cannot prove the corrected content is served.

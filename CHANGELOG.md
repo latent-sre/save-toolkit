@@ -26,6 +26,19 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Prepare Claude plugin 0.62.0 with updated Akamai, frontend, Cloud Run, and production
+  change guidance.
+- `akamai-edge` traces delivery errors by hop, keeps requests with missing hostnames in
+  the Splunk example, and clarifies staging, fallback, and purge verification.
+- `frontend-craft` guides stack and library choices by project needs. It covers stale
+  responses after identity changes, safe retries, accessibility, and production serving.
+- `production-change-gate` treats a withheld required review as outstanding, distinguishes
+  recorded human approval from execution, and requires reconciliation before retrying an
+  action with an unknown outcome.
+- `gcp-ops` traces failing requests to the serving Cloud Run revision, distinguishes capacity
+  rejections from application rate limits, and accounts for traffic splits and revision limits
+  when assessing available capacity. It checks retry safety after timeouts and requires fresh
+  traffic to confirm recovery. The migration guide now starts with the workload and runtime.
 - Agents link directly to Grafana references and show how to quote Git revisions in PowerShell.
   The software engineer leads with the status of incomplete work when the response format allows.
 - `agent-authoring` clarifies its scope for agent workflow graphs and adds an argument hint.
