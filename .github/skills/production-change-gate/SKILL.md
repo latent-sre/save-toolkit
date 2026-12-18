@@ -13,9 +13,10 @@ argument-hint: "[the change, build, or production action to gate]"
 
 Three questions, one gate: **merge**, **release**, and **production**. Each consumes the earlier
 verdict as evidence without re-running it. Agents classify, check, and record; **a human release
-owner or separately approved protected automation executes**. The sole exception is an invoked
-`observability-engineer`'s scoped Grafana writes (dashboards, folders, individual alert rules,
-temporary silences); rule deletion and shared notification config remain gated here.
+owner or separately approved protected automation executes**. The sole exception is an invoked `observability-engineer`'s scoped Grafana writes (dashboards,
+folders, individual alert rules, temporary silences); deletions (dashboards, folders, rules),
+folder moves changing permissions, recording rules, whole-group replacement, datasources,
+Git/Terraform-managed resources, and shared notification config remain gated here.
 
 The checklist records a decision; it is not the control. The load-bearing control is the
 least-privilege role or protected deployment environment gating production credentials.
@@ -24,7 +25,7 @@ least-privilege role or protected deployment environment gating production crede
 
 | Item | Passes when |
 |---|---|
-| Required checks | Every required hosted check passed for the current PR head (or provider merge ref); local runs never satisfy hosted checks. Inspect branch rules (`gh api repos/{owner}/{repo}/rules/branches/{branch}`) and classic protection (`.../protection`; 404 without admin rights = unknown, `enforce_admins` governs admin bypass). |
+| Required checks | Every required hosted check passed for the current PR head (or provider merge ref); local runs never satisfy hosted checks. Inspect branch rules (`gh api repos/{owner}/{repo}/rules/branches/{branch}`) and classic protection (`gh api repos/{owner}/{repo}/branches/{branch}/protection`; 404 without admin rights = unknown, `enforce_admins` governs admin bypass) — `gh api` requires a human or unguarded lane (denied under `readonly-guard.py`). |
 | Behaviour tested | Checks cover changed behavior and material failures; bug fixes prove regression fails before and passes after. |
 | Findings disposed | Every current P0/P1 finding (security included) is fixed or refuted with evidence; no secrets/keys in code, fixtures, artifacts, or logs. **P2 and P3 never block merge.** |
 | Compatible | Schema, API, and UI-state changes use expand-then-contract; web UI changes verify keyboard/WCAG behavior or record a waiver. |
@@ -68,7 +69,8 @@ rollback to an already-live artifact:
   (on PCF, `cf rollback` while the target droplet is retained), horizontal replica/instance scale,
   feature flags, and rolling/per-instance restarts with confirmed serving headroom and no rebuild.
 - **Excluded (full gate required):** new artifacts, rebuilds/restages (`cf restage`),
-  unknown artifact/package state, full-service stop/start or vertical resource resize, all Tier 3
+  unknown artifact/package state, dependency failover, load shedding, deployment cancellation,
+  full-service stop/start or vertical resource resize, all Tier 3
   actions, and suspected compromise or data-integrity loss (preserve forensic state and follow the
   human security owner).
 - **Controls:** Incident commander / authorized change approver approves the exact command or a

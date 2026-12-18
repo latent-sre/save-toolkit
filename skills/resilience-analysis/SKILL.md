@@ -31,7 +31,8 @@ establishes conditional design risk, never observed production impact or whole-s
    limit the effect, how recovery works, and what evidence challenges the proposed mechanism.
 3. Separate normal, degraded, overloaded, and recovering behavior. A restart, cleared alert,
    completed backup, or reverted commit does not prove user recovery or data integrity. Use
-   `database-reliability` for data/restore mechanics and `root-cause` for observed incidents.
+   `database-reliability` for data/restore mechanics and `root-cause` for observed defects or
+   causal analysis (active incidents use `incident-investigation`).
 
 | Scenario | Evidence separating failure from protection |
 |---|---|
@@ -72,20 +73,27 @@ Bind every material finding (`[verified]`, `[sourced]`, `[unverified]`) to targe
 ## Engineer improvements, retry/capacity bounds, and proof
 
 Compare the smallest effective change against alternatives (`principal-engineer` owns shared
-contracts; application team implements; human owner approves production changes). Include when
-applicable:
+contracts; `software-engineer` or the application team implements; `observability-engineer` owns
+telemetry/SLO/alert fixes; `scribe` owns runbooks; human owners approve live changes and
+experiments under `production-change-gate`). Include when applicable:
 
-- **Retry paths:** State which return values (`false`/error vs. exception) re-enter the loop and
-  which exit; unknown timeout behavior stays explicit until code/tests confirm it.
+- **Retry paths & amplification:** State which return values (`false`/error vs. exception) re-enter
+  the loop and which exit; unknown timeout behavior stays explicit until code/tests confirm it.
+  Account for multi-hop multiplicative retry amplification across tiers, jittered backoff, and
+  retry budgets, plus metastable recovery traps (liveness probes killing overloaded instances,
+  cold-cache stampedes, and poison-pill loops without a DLQ).
 - **Retry-count basis:** Distinguish `"up to N total calls"` from `"initial call + N retries"`
   unless source resolves it; carry both interpretations beside derived sums and correct helper
   summaries that collapse them.
 - **Timing and capacity basis:** Separate measured from assumed inputs. Never multiply per-attempt
   timeouts into a proven elapsed/occupancy bound — and when an enforced overall deadline is
-  established, keep that effective overall bound instead of reopening per-attempt products. Check
-  whether slow calls or their waiters can occupy the slots healthy work needs. Throughput from slots needs
-  actual/explicit mean residence and shared-demand accounting (never substitute a max timeout for
-  the mean).
+  established, keep that effective overall bound for **caller elapsed latency** instead of
+  reopening per-attempt products. For **downstream or pool slot occupancy**, an overall caller
+  deadline applies only when cancellation actually propagates and releases the in-flight worker,
+  socket, and query; otherwise uncanceled zombie work still occupies slots up to its per-attempt
+  timeout. Check whether slow calls or their waiters can occupy the slots healthy work needs.
+  Throughput from slots needs actual/explicit mean residence and shared-demand accounting (never
+  substitute a max timeout for the mean).
 
 **Verification proposals.** Design the check around the failure mechanism and the guarantee
 at risk. Name the target and version, conditions, observable success and failure criteria,

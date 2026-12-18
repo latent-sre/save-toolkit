@@ -15,9 +15,10 @@ Reduce recurring work without transferring its maintenance burden or failure ris
 Use repository manifests and service docs for stack and ownership facts.
 `reliability-engineer` can write a requested Markdown reliability or
 toil assessment or design at the caller's designated document path. Otherwise return it in
-conversation. Route operational runbooks, postmortems and knowledge records to `scribe`.
-`software-engineer` or the owning team implements the design. Use `production-change-gate` to
-prepare live changes for execution by the human release owner or protected automation.
+conversation. Route operational runbooks, postmortems and knowledge records to `scribe`, and
+noisy-alert or monitoring toil to `observability-engineer`. `software-engineer` or the owning team
+implements the design. Use `production-change-gate` to prepare live changes for execution by the
+human release owner or protected automation.
 
 ## Resolve decision-changing gaps
 
@@ -54,7 +55,7 @@ simplified, delegated, or automated while preserving essential judgment and cont
   page + runbook row for one restart) count **once**; report total human effort per window.
 - **Unknown baseline:** Never invent numbers from vague claims ("happens often"); keep baseline and
   break-even `unknown` (`null`), reject unsubstantiated payback claims, and return a qualitative
-  opportunity with a measurement plan (`measure_baseline_first`).
+  opportunity recommending baseline measurement first with a concrete measurement plan.
 - Repeated restarts masking a defect route to `root-cause` and `resilience-analysis` rather than
   symptom automation; measured restart toil bounds avoidable restart time.
 
@@ -79,14 +80,19 @@ break-even windows = one-time effort / positive net effort saved per window
   (`null`); favor simplification/acceptance unless an independently evidenced safety benefit
   justifies a human tradeoff.
 - Label projections `estimated`. Check them against comparable improvements and use ranges
-  for uncertain inputs. Compare cumulative effort over the expected lifetime of the change
-  and state which assumptions could reverse the recommendation.
+  for uncertain inputs. When routine runs and exception runs have different effort, do not scale
+  `residual handling` proportionally by occurrence count—automating fast routine runs can leave
+  most human effort in exceptions. Account for expected volume growth when comparing cumulative
+  effort over the expected lifetime of the change, and state which assumptions could reverse the
+  recommendation.
 
 ## Design, verify, and return
 
-Automation designs specify trigger, exact target, idempotency, partial/`unknown` outcome handling,
-retry bounds, logging/alerts, human reversal, and manual fallback; verify before/after effort,
-errors, residual interventions, and user outcomes under comparable demand.
+Automation designs specify trigger, exact target, least-privilege execution credentials,
+rate/concurrency and blast-radius caps, kill switch or pause control, idempotency,
+partial/`unknown` outcome handling, retry bounds, logging/alerts, human reversal, and manual
+fallback; verify before/after effort, errors, residual interventions, and user outcomes under
+comparable demand.
 
 Honor the caller's format and the invoking agent's reporting requirements. For a closed
 schema, use only the allowed fields. After any required header, lead with the recommendation
