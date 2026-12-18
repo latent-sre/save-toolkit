@@ -10,6 +10,8 @@ as `python -I -S` (or `python3`, `python.exe`) with its **absolute installed pat
 Windows; `.github` copy in Copilot preview), or the [PowerShell wrapper](../scripts/grafana_read.ps1).
 Guard denies `/c/...` paths, `py`, double-quoted args (use single quotes), `--flag=value`, pipes,
 redirection, `timeout`, installs, and context/HTTP-log changes.
+In guarded Bash and PowerShell, single-quote values containing `.` or `:`, e.g.,
+`--var 'host=api.example:443'`. UID restrictions still apply.
 
 Auth loads from `GRAFANA_URL`, `GRAFANA_ORG_ID`, and token/Basic env vars or
 `~/.config/save-toolkit/grafana.env` (never read/print/edit or ask for creds). Every request sends
@@ -36,10 +38,12 @@ On **Windows PowerShell 5.1/7**, raw `--expr` is denied — use the wrapper or `
 | `search [--query] [--page] [--folder-uid] [--tag]` | Search dashboards (`--query` or `--folder-uid` required); 100/page, pages 1–100 |
 | `alerts [--folder-uid] [--group-next-token]` / `alerts --uid` | Rule groups+state (100 groups, 20/rule) OR single def+provenance (exclusive, 2 MiB) |
 | `annotations --from --to [--dashboard-uid]` / `silences [--id]` | Annotations (24 h, 100) / built-in Alertmanager silences (2 MiB) |
-| `render --uid --panel --from --to [--var k=v] [--width] [--height]` | PNG to `~/.cache/save-toolkit/grafana-renders/` (`image_uninspected`); 400–2400x200–1600 (1200x600), 7 d, 5 vars, 8 MiB, 45 s |
+| `render --uid --panel --from --to [--var k=v] [--var-base64 encoded] [--width] [--height]` | PNG to `~/.cache/save-toolkit/grafana-renders/` (`image_uninspected`), 400–2400x200–1600 (1200x600), 7 d, 5 vars, 8 MiB, 45 s |
 
-Keep `coverage`, `truncated`, and `limits`: exit `0` is transport success (check HTTP-200 query
-errors; `permission_scoped` is not proof of absence).
+Use `--var-base64` once per UTF-8 `name=value` pair in selection order (standard base64).
+Keep `coverage`, `truncated`, and `limits`. Check per-query errors even on HTTP 200.
+Permission-scoped results cannot prove absence. For `storage_check: unavailable`, verify
+the stored version before editing.
 
 ### Copilot command-preview queries
 
@@ -55,4 +59,6 @@ python -I -S "<absolute-installed-path>/grafana_read.py" query --datasource metr
 Defaults: `--mode range`, `--output full` (`--mode instant` evaluates at `--to`; `--output summary`
 caps at 100 series and separates empty, null, zero, unsupported). Accepted macros (+ `${__name}`):
 `$__range*` (Prom backend / Loki `--to - --from`), `$__interval*` (Loki needs `--interval-ms`),
-`$__rate_interval*` (Prom only). Unpinned macros report `panel_equivalence: not_established`.
+`$__rate_interval*` (Prom only). Pin panel cadence with `--interval-ms` and the Prometheus
+rate window with `--rate-interval-ms` (PowerShell `-IntervalMs` and `-RateIntervalMs`).
+Unpinned macros report `panel_equivalence: not_established`.

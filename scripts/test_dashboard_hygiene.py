@@ -183,6 +183,7 @@ class RuleMutationTest(unittest.TestCase):
     def test_each_datasource_reference_is_judged_for_portability(self) -> None:
         for path, datasource, fires in (
             (("panels", 0, "datasource"), {"type": "prometheus", "uid": "P1234567890ABCD"}, True),
+            (("panels", 0, "datasource"), {"type": "prometheus", "uid": "[[datasource]]"}, False),
             # Shipped defect: only panel.datasource was inspected. Grafana uses the target's override
             # when present, so a panel reading ${datasource} with one hard-coded target broke on move
             # while reporting clean.
@@ -241,6 +242,11 @@ class RuleMutationTest(unittest.TestCase):
             ('up{label="rate(fake_total[5m])"}', "target-rate-interval", False),
             ('up{label="rate(fake_total[5m])"}', "target-counter-agg", False),
             ("http_requests_total", "target-counter-agg", True),
+            ("job:http_requests_total:rate5m", "target-counter-agg", False),
+            ('up{source_total="web"}', "target-counter-agg", False),
+            ('sum by (source_total) (up) + on (region_total) other', "target-counter-agg", False),
+            ('sum without (source_total) (requests_total{source_total="web"})', "target-counter-agg", True),
+            ('job:http_requests_total:rate5m + other_total', "target-counter-agg", True),
             # Shipped defect: scope was inferred by counting parentheses before the metric, so the
             # already-closed rate call earlier in the expression made this counter look rated.
             ("sum(rate(a_total[$__rate_interval])) / sum(b_total)", "target-counter-agg", True),
@@ -520,6 +526,26 @@ class JsonReportTest(unittest.TestCase):
         report = self._report(json.dumps(model), 1)
         self.assertEqual(1, report["panel_count"])
         self.assertEqual(["duplicate-panel-id"], [f["rule"] for f in report["findings"]])
+
+    def test_unresolved_library_panel_is_a_coverage_gap(self) -> None:
+        ref = {"uid": "shared", "name": "Shared"}
+        v2 = v2_model()
+        v2["elements"]["panel-1"] = {"kind": "LibraryPanel", "spec": {"id": 1, "libraryPanel": ref}}
+        classic = clean_model()
+        classic["panels"] = [{"id": 1, "libraryPanel": ref}]
+        for model in (classic, v2):
+            with self.subTest(v2="elements" in model):
+                report = self._report(json.dumps(model), 0)
+                self.assertEqual(["panel-library-unresolved"], [f["rule"] for f in report["findings"]])
+                self.assertEqual("advisory", report["findings"][0]["severity"])
+
+    def test_untyped_override_cannot_inherit_the_panel_query_language(self) -> None:
+        model = clean_model()
+        model["panels"][0]["targets"][0].update(datasource={"uid": "[[remote]]"}, expr="errors_total")
+        report = self._report(json.dumps(model), 0)
+        self.assertEqual(["target-datasource-unknown"], [f["rule"] for f in report["findings"]])
+        self.assertEqual("not_checked", report["query_analysis"][0]["mode"])
+        self.assertEqual(["datasource_type_unknown"], report["query_analysis"][0]["gaps"])
 
     def test_v2_duplicate_ids_identify_both_elements(self) -> None:
         model = v2_model()

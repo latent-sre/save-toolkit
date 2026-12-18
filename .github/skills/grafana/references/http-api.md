@@ -12,7 +12,7 @@
    Check provisioning records and `grafana.app/managedBy` even when `meta.provisioned: false`.
    If `meta.provisioned: true` or an external manager owns the dashboard, change it through
    the owning source even when `grafana.app/managerAllowsEdits` permits edits.
-   Keep `uid`, drop numeric `id`, and strip app-platform `status`/`resourceVersion`/`generation`.
+   Keep the original export intact for rollback. Build a separate [create or update payload](#create-import-update-and-folders).
 3. **Edit only the requested diff**, keeping unknown fields and stored version ([model rules](#dashboard-model-and-edit-rules)).
 4. **Validate offline** via [dashboard_hygiene.py](../scripts/dashboard_hygiene.py) (`dashboard-linter`
    adds basic V2/query checks, not full V2 schema); check live baseline first and block only newly
@@ -26,7 +26,9 @@ Use only tools and operations authorized for the role and target. Installation o
 entry grants no access. For `sre-assistant`, follow [command access](./command-access.md).
 Never use `grafana/mcp-grafana` patch-mode `update_dashboard` on Classic/V1 (sends
 `overwrite: true`). Auth uses
-`$GRAFANA_URL`/`$GRAFANA_SA_TOKEN` at call time; never log tokens. Check
+`$GRAFANA_URL`/`$GRAFANA_SA_TOKEN` at call time. Never log tokens. Pin the assigned
+organization with `X-Grafana-Org-Id` and verify `GET /api/org` before proceeding. Reject
+redirects (for curl, omit `--location`, set `--max-redirs 0`, and check for 3xx). Check
 `GET /api/access-control/user/permissions` and confirm folder-scoped read, write, and rollback
 grants before creating (empty search without `dashboards:read` != empty instance).
 
@@ -73,14 +75,15 @@ For PromQL rates that should adapt to panel resolution, use `$__rate_interval`, 
 
 - **App-platform create:** `POST /apis/dashboard.grafana.app/<ver>/namespaces/<ns>/dashboards`
   (collection path) with **`metadata.name`** = UID, `grafana.app/folder`, `grafana.app/message`, and
-  **omit** **`resourceVersion`** and **`generation`** (`201`).
+  omit `status`, `metadata.resourceVersion`, and `metadata.generation` (`201`).
 - **Legacy create / import:** `POST /api/dashboards/db` (`dashboard.id: null`, `uid`, `folderUid`,
   `message`, **`overwrite: false`**, HTTP **`200`**). Use `POST /api/dashboards/import` (`inputs[]`)
   for `__inputs`/`${DS_*}`.
-- **Update & concurrency:** App-platform `PUT` carries fresh `metadata.resourceVersion` (strip `status`;
-  `409` on conflict); legacy `POST /api/dashboards/db` carries fresh `dashboard.version` +
-  `overwrite: false` (`412 version-mismatch` = UID taken or stale; `400` = `id`/`uid` mismatch). On
-  conflict, **fresh-read, re-diff, and reconcile** — never `overwrite: true`. Save messages must be
+- **Update and concurrency.** App-platform `PUT` carries fresh `metadata.resourceVersion`.
+  Omit server-managed `status` and `metadata.generation`. For legacy `POST /api/dashboards/db`,
+  keep the UID and any matching numeric ID from readback. Send fresh `dashboard.version` and
+  `overwrite: false`. Stop on ID mismatch. On a version conflict (`409` or `412`),
+  **fresh-read, re-diff, and reconcile**. Never force `overwrite: true`. Save messages must be
   supplied at write time and **cannot be added afterwards**. Folder changes alter permissions and need
   separate approval. On post-dispatch timeout/drop: `Write outcome: UNKNOWN`, `Replay safety: idempotent-by-target`,
   `Redispatch: BLOCKED_PENDING_RECONCILIATION`, reconcile via `READBACK_PLUS_VERSION_HISTORY`.

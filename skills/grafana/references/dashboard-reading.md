@@ -44,6 +44,9 @@ changes over time. Preserve the time range and relevant filters in links to supp
 
 ## Read-only review and static hygiene
 
+`sre-assistant` uses only the [read helper](./command-access.md) for terminal access.
+For raw HTTP preflight or `dashboard_hygiene.py`, request sanitized results and report gaps.
+
 1. For live reviews, run [preflight](./http-api.md#preflight-api-families-and-stored-version).
    Keep reviews read-only (`Apply repairs now: NO`). Never create snapshots, restore,
    or request write grants.
@@ -52,8 +55,8 @@ changes over time. Preserve the time range and relevant filters in links to supp
    with `grafana_read.py` beside it for V2 mapping.
    `python "<absolute-installed-path>/dashboard_hygiene.py" dashboard.json --format json`
    exits `0` for no review-required findings, `1` for review required, or `2` for uncheckable input.
-   Resolved fixed datasource UIDs flag portability concerns. Verify metric types before acting
-   on a `_total` suffix.
+   Resolve library panels and unknown datasource types before judging query coverage.
+   Fixed datasource UIDs flag portability concerns. Verify metric types before acting on a `_total` suffix.
 3. **Sample queries & visuals:** Exercise bounded `POST /api/ds/query` checks with real variables
    and classify defects, portability/advisory notes, and unverified heuristics by count.
 

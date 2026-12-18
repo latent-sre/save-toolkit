@@ -26,8 +26,11 @@ recovery threshold (query hysteresis), keep-firing hysteresis, and no-data/error
   `false`) stores a rule unmanaged; omitting it marks the rule API-provisioned (read-only in UI).
   Match the existing rule so edits never flip provenance unexpectedly. Provisioned/Git/Terraform
   rules change only through their owning source.
-- **Rule write APIs & single-rule boundary:** Discover and prefer `rules.alerting.grafana.app/v1beta1`
-  (`alertrules`, `recordingrules`; `notificationSettings.type`: `SimplifiedRouting` or
+- **Rule writes.** Recording rules (`recordingrules`) are prepare-only. Only
+  `observability-engineer` can write an explicitly requested individual Grafana-managed
+  alert rule under its scoped exception.
+  Discover and prefer `rules.alerting.grafana.app/v1beta1`
+  (`alertrules`, `notificationSettings.type` of `SimplifiedRouting` or
   `NamedRoutingTree`). Legacy fallback: `POST /api/v1/provisioning/alert-rules` (explicit unused
   `uid`, verify existing `ruleGroup` first) and single-rule `PUT /api/v1/provisioning/alert-rules/<uid>`
   (uses `isPaused` for pause). Through 13.3.1 legacy stores ignore `resourceVersion`, so use a

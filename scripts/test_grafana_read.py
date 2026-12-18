@@ -14,11 +14,12 @@ import sys
 import zlib
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import URLError
 
 import pytest
 
-from testkit import load_path, require_shell
+from testkit import load_path, require_shell, require_symlink
 
 PATH = Path(__file__).resolve().parents[1] / "skills/grafana/scripts/grafana_read.py"
 reader = load_path(PATH, "grafana_read")
@@ -251,18 +252,33 @@ def test_organization_one_uses_the_default_namespace():
     assert "/namespaces/default/dashboards/board" in transport.probes[0].full_url
 
 
-def test_classic_storage_is_verified_and_an_unavailable_check_keeps_the_legacy_model():
+@pytest.mark.parametrize("status", [403, 404, 405])
+def test_classic_storage_is_verified_and_an_unavailable_check_keeps_the_legacy_model(status):
     code, result, _ = invoke(DASHBOARD, Transport((200, BOARD)))
     assert code == 0 and result["model"] == {"format": "classic", "stored_version": "v0alpha1", "storage_check": "verified"}
     assert "panel_view" not in result
-    transport = Transport((200, BOARD), (404, b""), stored=None)
+    transport = Transport((200, BOARD), (status, b""), stored=None)
     code, result, _ = invoke(DASHBOARD, transport)
     assert code == 0 and result["dashboard"] == BOARD["dashboard"]
-    assert result["model"] == {"format": "classic", "stored_version": None, "storage_check": "unavailable", "http_status": 404}
+    assert result["model"] == {"format": "classic", "stored_version": None, "storage_check": "unavailable", "http_status": status}
+
+
+@pytest.mark.parametrize("response,error,status", [
+    ((200, {**stored_version_response(PROBE + "org-7/dashboards/board"),
+            "status": {"conversion": {"failed": True}}}), "dashboard_conversion_failed", None),
+    ((200, stored_version_response(PROBE + "org-7/dashboards/other")), "invalid_dashboard_response", None),
+    ((302, b""), "redirect_rejected", 302),
+    ((503, b""), "http_error", 503),
+])
+def test_storage_probe_failure_cannot_claim_a_classic_dashboard(response, error, status):
+    code, result, _ = invoke(DASHBOARD, Transport((200, BOARD), response, stored=None))
+    assert code == 2 and result["error"] == error and result.get("http_status") == status
+    assert "dashboard" not in result
 
 
 @pytest.mark.parametrize("response,error,status", [
     ((404, b""), "v2_dashboard_unavailable", 404),
+    ((302, b""), "redirect_rejected", 302),
     ((200, v2_resource(namespace="org-8")), "invalid_dashboard_response", None),
     ((200, v2_resource(uid="other")), "invalid_dashboard_response", None),
     ((200, v2_resource(version="v2beta1")), "invalid_dashboard_response", None),
@@ -1210,13 +1226,30 @@ def test_settings_file_is_checked_and_read_through_one_open(monkeypatch, tmp_pat
     assert invoke(["dashboard", "--uid", "board"], transport, {})[0] == 0
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX symlinks and O_NOFOLLOW")
+@pytest.mark.parametrize("kind", ["nonregular", "reparse", "changed"])
+def test_settings_without_nofollow_require_the_same_regular_file(monkeypatch, tmp_path, kind):
+    path = use_settings(monkeypatch, tmp_path, SETTINGS_TEXT)
+    other = tmp_path / "other"
+    other.touch()
+    before = other.stat() if kind == "changed" else path.stat()
+    if kind == "reparse":
+        before = SimpleNamespace(st_mode=before.st_mode, st_dev=before.st_dev, st_ino=before.st_ino,
+                                 st_file_attributes=reader.stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    if kind == "nonregular":
+        before = tmp_path.stat()
+    with monkeypatch.context() as patch:
+        patch.delattr(os, "O_NOFOLLOW", raising=False)
+        patch.setattr(os, "lstat", lambda _: before)
+        with pytest.raises(reader.SafeError, match="invalid_settings_file"):
+            reader._settings({}, path)
+
+
 def test_symlinked_settings_file_is_refused(monkeypatch, tmp_path):
     target = tmp_path / "elsewhere.env"
     target.write_text(SETTINGS_TEXT)
     target.chmod(0o600)
     link = tmp_path / "grafana.env"
-    link.symlink_to(target)
+    require_symlink(link, target)
     monkeypatch.setattr(reader, "_settings_file", lambda: link)
     transport = Transport()
     code, result, _ = invoke(["dashboard", "--uid", "board"], transport, {})
@@ -1309,8 +1342,9 @@ def test_real_transport_configures_tls_no_proxy_no_redirect_and_response_bound(m
     proxy, tls, redirect = captured["handlers"]
     assert proxy.proxies == {}
     assert tls._context.verify_mode == ssl.CERT_REQUIRED and tls._context.check_hostname
-    with pytest.raises(reader.SafeError, match="redirect_rejected"):
+    with pytest.raises(reader.SafeError, match="redirect_rejected") as exc:
         redirect.redirect_request(None, None, 302, "secret-location", {}, "https://monitor.example/another")
+    assert exc.value.status == 302
     assert captured["timeout"] == 20 and captured["read_bound"] == 2 * 1024 * 1024 + 1
     reader.http_transport(reader.Request("https://monitor.example"), limit=8 * 1024 * 1024, timeout=45)
     assert captured["timeout"] == 45 and captured["read_bound"] == 8 * 1024 * 1024 + 1
@@ -1408,6 +1442,28 @@ def test_native_bash_preserves_expression_into_request_body(tmp_path, expression
 @pytest.mark.windows_native
 @pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
 @pytest.mark.skipif(sys.platform != "win32", reason="Native Windows wrapper status")
+@pytest.mark.parametrize("shell_exit", [0, 2])
+def test_wrapper_emits_one_result_with_merged_native_stderr(tmp_path, shell, shell_exit):
+    wrapper = tmp_path / "grafana_read.ps1"
+    shutil.copyfile(PATH.with_suffix(".ps1"), wrapper)
+    (tmp_path / "grafana_read.py").write_text(
+        "import sys\n"
+        f"print({json.dumps({'ok': shell_exit == 0})!r}, flush=True)\n"
+        "print('synthetic warning', file=sys.stderr)\n"
+        f"sys.exit({shell_exit})\n", encoding="utf-8")
+    result = _run_powershell(shell, (
+        f"$env:PATH = '{Path(sys.executable).parent};' + $env:PATH\n"
+        f"$response = & '{wrapper}' -Datasource metrics -Kind prometheus -From 1000 -To 61000 -Expr up 2>&1\n"
+        "$response\nexit $LASTEXITCODE"
+    ))
+    assert result.returncode == shell_exit
+    assert json.loads(result.stdout) == {"ok": shell_exit == 0}
+    assert "synthetic warning" not in result.stderr
+
+
+@pytest.mark.windows_native
+@pytest.mark.skipif(sys.platform != "win32", reason="Native Windows wrapper status")
+@pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
 @pytest.mark.parametrize("failure", ["launch", "helper"])
 def test_powershell_wrapper_returns_static_launch_failure_or_helper_exit(tmp_path, shell, failure):
     probe = _request_probe(tmp_path)
