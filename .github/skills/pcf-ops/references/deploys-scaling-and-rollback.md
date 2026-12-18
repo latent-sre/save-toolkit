@@ -2,7 +2,7 @@
 
 Human release owners execute all state-changing PCF actions with approval under `production-change-gate`
 (or ITO TLC approval for covered actions under the incident fast path). Confirm foundation/CLI/CAPI
-behavior on non-production targets before treating assumptions as `[verified]`.
+behavior on non-production targets before treating assumptions as verified.
 
 ## State-changing command effects (cf CLI v8 / CAPI V3)
 
@@ -79,4 +79,4 @@ Lead plans with `draft — unapproved`, `ready`, `blocked`, or `unverified` and 
    telemetry, CLI/CAPI versions, DB migrations, and prior-droplet availability.
 3. **Human-run sequence:** ordered commands, hold/soak checkpoints, readback (`cf app`, routes,
    metrics/logs), and abort thresholds.
-4. **Recovery & gaps:** phase-by-phase backout, non-reversible limits, and `[unverified]` assumptions.
+4. **Recovery & gaps:** phase-by-phase backout, non-reversible limits, and unverified assumptions.

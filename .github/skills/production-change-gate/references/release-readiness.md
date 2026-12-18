@@ -10,7 +10,7 @@ requires `gate: production` in [SKILL.md](../SKILL.md).
 | Migrations | Schema/config remains compatible across supported consumers at each stage (expand before dependent code; contract only after old consumers retire) with tested recovery preserving accepted writes. |
 | Consumer retirement | Consumer retirement confirmed before contraction; test remaining/recovery versions without requiring retired consumers to remain compatible. |
 | Flags | Risky changes flag-gated with safe defaults and a tested toggle path. |
-| Backout / recovery | Exact rollback where feasible, else non-reversible effects and evidenced recovery preserving writes/data (PCF behavior stays `[unverified]` without foundation evidence). |
+| Backout / recovery | Exact rollback where feasible, else non-reversible effects and evidenced recovery preserving writes/data (PCF behavior stays unverified without foundation evidence). |
 | Monitoring & comms | Success/failure signals and abort criteria defined; `observability-engineer` covers new paging alerts/runbook links; stakeholders and on-call notified of the window. |
 
 ## Artifact evidence

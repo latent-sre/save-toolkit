@@ -26,6 +26,10 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Define `[verified]`, `[sourced]`, and `[unverified]` evidence labels inline in
+  `incident-investigation` and `operational-docs`, and replace leftover bracketed label
+  tags with plain prose in `database-reliability`, `resilience-analysis`, `pcf-ops`,
+  `production-change-gate`, `grafana`, and `cicd-github`.
 - Grafana reads report failed conversions and redirects. The checker flags unresolved library
   panels and unknown datasource types as coverage gaps. The PowerShell wrapper keeps one JSON
   result when callers merge output streams.
