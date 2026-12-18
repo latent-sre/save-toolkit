@@ -6,6 +6,15 @@ Render `order-router.v2` literally as `app="order-router.v2"` (escaping `\` → 
 As a regex, escape metacharacters first (`order-router\.v2`), then escape for the double-quoted
 string: `app=~"order-router\\.v2"` (PromQL regex matchers are already full-string anchored).
 
+## Scheduled-work freshness
+
+- For a 26h RPO with 1h reserved for detection through recovery, alert at 25h using
+  `time() - backup_last_success_timestamp_seconds >= 90000`.
+- Find missing backup/region pairs with
+  `expected_backups unless on(backup, region) backup_last_success_timestamp_seconds`.
+  Source `expected_backups` independently of job reports. For one target, scope `absent()`
+  to its full identity.
+
 ## Version-gated features and Mimir limits
 
 - **Histograms:** native histograms for `histogram_quantile` use neither `_bucket` nor `le` — confirm

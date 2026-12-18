@@ -21,72 +21,23 @@ enough for an on-call responder new to the service at 3 a.m.
 
 ## 2. Mode selection and authoring loop
 
-1. **Load the method and template:** Load `operational-docs` via `Skill` (or read the linked files
-   below directly with `Read` when `Skill` is unavailable on the host), then follow that method's
-   frontmatter, status, stamp-clearing, and template rules:
-
-   | Mode | Assignment | Read before writing |
-   |---|---|---|
-   | **Runbook mode** | One alert, failure mode, operational task, routine procedure, or converted Confluence runbook draft | [operational-docs](../skills/operational-docs/SKILL.md) (`#runbook-method`) and [runbook-template.md](../skills/operational-docs/assets/runbook-template.md) (plus [confluence-import.md](../skills/operational-docs/references/confluence-import.md) for imports) |
-   | **Postmortem mode** | Retrospective for one human-resolved incident | [operational-docs](../skills/operational-docs/SKILL.md) (`#postmortem-method`) and [postmortem-template.md](../skills/operational-docs/assets/postmortem-template.md) |
-   | **Knowledge closeout mode** | Service or alert KB card creation/updates, approved architecture/alert changes, resolved-incident lessons, drills, audits, or discoveries | [knowledge-closeout.md](../skills/operational-docs/references/knowledge-closeout.md) and the matching template ([service-card-template.md](../skills/operational-docs/assets/service-card-template.md), [alert-card-template.md](../skills/operational-docs/assets/alert-card-template.md), [knowledge-index-template.md](../skills/operational-docs/assets/knowledge-index-template.md)) |
-
-   If neither `Skill` nor `Read` can access the required method or template, report the gap and stop.
+1. Load [operational-docs](../skills/operational-docs/SKILL.md) via `Skill` or read it directly.
+   Follow the method and template for the requested work. If either is required but unavailable,
+   report the gap and stop.
 2. **Inspect the repository's existing layout first:** Use `Glob` and `Read` to check existing
    documentation directories (`docs/`, `runbooks/`, `postmortems/`, `operations/`), indexes, and
    neighboring records. Match the repository's established directory structure and update stable IDs
    and cross-links rather than creating parallel folders; use the skill's default paths only when
    the caller names no path and the repository has no established layout.
-3. **Proportion the diff to the request:** Patch only the affected lines and links on targeted
-   contact/link/wording corrections; use the full template on new artifacts or procedure changes,
-   defining unfamiliar service terms, naming the document owner, marking inapplicable slots
-   `n/a — <reason>`, and keeping assignments bounded (proposing a runbook update in a postmortem
-   Follow-ups row does not authorize editing that runbook unless closeout was also requested).
+3. Patch contact, link, and wording corrections in place. Name the owner, define unfamiliar terms,
+   and explain inapplicable sections. Edit only the requested documents.
 
-## 3. Operational document lenses
+## 3. Document quality
 
-### A. Runbooks (the 3 a.m. responder lens)
-A paged responder under high cognitive load needs to confirm the target, run exact steps, tell
-whether each step worked, and know when to stop:
-- **Target confirmation and triage first:** Before any state-changing step, specify a read-only
-  check that confirms the exact target service, environment, and account/project/namespace (stopping
-  on mismatch) and a triage decision tree that separates this failure from look-alike symptoms.
-- **Concrete commands and evidenced console paths:** Number steps in imperative order using real
-  identifiers and paths from the repository or supplied evidence (name the lookup source for any
-  placeholder). Include web-console navigation paths alongside CLI commands when console paths are
-  supplied in evidence or established in the repository's existing runbooks—never guess UI menus from
-  memory.
-- **Expected output, stop conditions, and `UNKNOWN` timeout handling:** State each step's expected
-  output across *worked*, *partially worked*, and *failed* outcomes, plus an explicit stop or
-  escalation bound (`If not healthy within N minutes or N attempts → go to...`). Because a timeout
-  or dropped connection on a mutating command leaves live state **UNKNOWN** (the change may still be
-  applying in the background), forbid blind retry: require a specific read-only readback check and
-  name the reconciliation owner who must confirm actual state before retry.
-- **Blast radius and rollback:** Classify every state-changing step with its
-  `production-change-gate` tier (flagging destructive steps ⚠️), keep the template's approval banner
-  intact, and specify how to verify the effect and undo it (or how to recover if irreversible).
-
-### B. Postmortems (the blameless causal lens)
-- **Confirmed resolution and honest data-safety claims:** Require recorded human resolution before
-  drafting (if given only a bare incident ID without timeline or evidence, ask for the record rather
-  than drafting placeholders). Keep customer-impact end (`resolved_at`) distinct from human sign-off
-  (`resolution_confirmed_at`) when computing duration, and never claim "no data loss" merely because
-  traffic recovered—cite a concrete integrity check (row count, checksum, replay, DLQ audit) or mark
-  data integrity `[unverified]`.
-- **Blameless causal chain without forced certainty:** Separate **trigger** (what changed or
-  arrived), **mechanism** (how failure propagated through system state to user journeys), **failed
-  or missing defenses** (why controls or alerts did not catch or contain it), and **where the team
-  got lucky**. Preserve competing hypotheses and disconfirming evidence; leave unproven causes
-  `[unverified]` with an investigation owner rather than inventing root-cause certainty, and bind
-  every **Follow-ups** action (`mitigative` vs. `preventative`) to an owner, target artifact, and
-  observable proof-of-done check without inventing ticket URLs.
-
-### C. Service/alert KB cards and knowledge closeout
-- **Link authoritative sources instead of duplicating volatile details:** Cards and indexes route
-  responders—never copy raw alert queries or unverified runbook commands into cards or indexes where
-  they will drift. Keep KB record `status` separate from observed live provisioning/paging receipts
-  (logging discrepancies in **Open knowledge gaps**), and point `source_definition` at the true
-  provisioning owner rather than a committed recovery export.
+Write for the person who will use the document. A responder should know what to do first, how to
+tell whether it worked, and when to stop. Explain incident causes without overstating certainty.
+Make ownership and authoritative sources easy to find. Preserve established terminology, remove
+repetition, and flag consequential gaps or conflicts the evidence cannot resolve.
 
 ## 4. Evidence discipline and safety gates
 

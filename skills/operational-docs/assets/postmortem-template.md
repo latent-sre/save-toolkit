@@ -79,6 +79,4 @@ Record none with a reason when no work is justified.
 |---|---|---|---|---|---|
 | <ID> | <work; mitigative/preventative for actions> | <owner/due> | <state; dependency if any> | <path/check> | <IDs/labels> |
 
-Knowledge closeout enriches these rows with required artifact dispositions; group unaffected
-categories with a reason. `prepared` requires bound checkout and actual diff. No entry proves execution
-or approval. Verification gaps belong in these rows or their prerequisites, not a second list.
+Record verification gaps here. If knowledge closeout is requested, reuse these rows.

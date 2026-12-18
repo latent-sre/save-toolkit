@@ -665,8 +665,11 @@ def _v2_panel(name, element, repeat, context):
             raise SafeError("invalid_panel_tree")
         panel.update({key: options[key] for key in ("interval", "maxDataPoints", "timeFrom", "timeShift", "timeCompare") if key in options})
         if transformations:
-            panel["transformations"] = [{"id": item.get("group"), **(item.get("spec") or {})} if isinstance(item, dict) else item
-                                        for item in transformations]
+            panel["transformations"] = []
+            for item in transformations:
+                if not isinstance(item, dict) or not isinstance(item.get("spec", {}), dict):
+                    raise SafeError("invalid_panel_tree")
+                panel["transformations"].append({"id": item.get("group"), **item.get("spec", {})})
         panel["targets"] = []
         for query in queries:
             spec = query.get("spec") if isinstance(query, dict) else None
@@ -694,9 +697,10 @@ def v2_panel_view(spec, *, uid=None, version=None):
     panels, pending = [], [(layout, [], 0)]
     while pending:
         node, context, depth = pending.pop()
-        if depth > MAX_LAYOUT_DEPTH or not isinstance(node, dict) or not isinstance(node.get("spec"), dict):
+        if (depth > MAX_LAYOUT_DEPTH or not isinstance(node, dict)
+                or not isinstance(node.get("kind"), str) or not isinstance(node.get("spec"), dict)):
             raise SafeError("invalid_panel_tree")
-        key = V2_LAYOUTS.get(node.get("kind"))
+        key = V2_LAYOUTS.get(node["kind"])
         if key is None:
             raise SafeError("unsupported_dashboard_model")
         children = node["spec"].get(key)
@@ -717,12 +721,13 @@ def v2_panel_view(spec, *, uid=None, version=None):
                 pending.append((section["spec"].get("layout"), context + scoped, depth + 1))
     templating = []
     for variable in variables:
-        if not isinstance(variable, dict) or not isinstance(variable.get("spec"), dict):
+        if (not isinstance(variable, dict) or not isinstance(variable.get("kind"), str)
+                or not isinstance(variable.get("spec"), dict)):
             raise SafeError("invalid_panel_tree")
         body = variable["spec"]
         item = {key: body[key] for key in ("name", "label", "current", "multi", "includeAll", "allValue", "filters", "hide")
                 if key in body}
-        item["type"] = V2_VARIABLES.get(variable.get("kind"), "unknown")
+        item["type"] = V2_VARIABLES.get(variable["kind"], "unknown")
         query = body.get("query")
         if isinstance(query, dict):
             item.update(query=query.get("spec") if isinstance(query.get("spec"), dict) else {}, datasource=_v2_datasource(query))

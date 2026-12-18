@@ -25,8 +25,11 @@ sum(count_over_time({app="checkout", env="prod", log_type="request_completion"} 
 sum(count_over_time({app="checkout", env="prod", log_type="request_completion"} [30m]))
 ```
 
-With positive denominator and coverage `1`, swap the numerator regex to `5[0-9]{2}` for the
-failure ratio. Evaluate at the after-window end; for the before-window, add `offset 30m`
+With positive request volume and complete classification coverage, filter the numerator to
+`5[0-9]{2}`. If the query succeeds and no failures match, report zero observed failures for
+that population and window. Missing or incomplete coverage leaves the failure rate unknown.
+
+Evaluate at the after-window end. For the before-window, add `offset 30m`
 immediately after **every** `[30m]` in both numerator and denominator. Loki recording rules
 remote-write samples to Prometheus/Mimir; pure LogQL cannot query that derived series.
 

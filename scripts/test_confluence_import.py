@@ -236,6 +236,64 @@ class ConfluenceImportTest(ConverterTest):
                 self.assertEqual(1, draft.count(content))
         self.assertIn("“Step 1” -> Rollback / cleanup", proc.stdout)
         self.assertIn("“History” -> Imported content (unmapped)", proc.stdout)
+        self.assertIn("Rollback", slot_text(draft, "Verification"))
+        self.assertIn("Background reading", slot_text(draft, "Imported content (unmapped)"))
+
+    def test_repeated_steps_keep_their_own_branch_conditions(self) -> None:
+        proc, draft = self.convert(
+            "<h1>Recovery</h1><h2>Procedure</h2>"
+            "<h3>If primary is healthy</h3><h4>Step 1</h4><p>Use path A.</p>"
+            "<h3>If primary is unhealthy</h3><h4>Step 1</h4><p>Use path B.</p>"
+        )
+        before_a, after_a = slot_text(draft, "Procedure").split("Use path A.")
+        before_b, _ = after_a.split("Use path B.")
+        self.assertIn("If primary is healthy", before_a)
+        self.assertNotIn("If primary is unhealthy", before_a)
+        self.assertIn("If primary is unhealthy", before_b)
+        self.assertNotIn("If primary is healthy", before_b)
+        self.assertRegex(proc.stdout, r"If primary is healthy.*Step 1.* -> Procedure")
+        self.assertRegex(proc.stdout, r"If primary is unhealthy.*Step 1.* -> Procedure")
+
+    def test_heading_only_instructions_stay_in_sequence_and_keep_their_condition(self) -> None:
+        proc, draft = self.convert(
+            "<h1>Recovery</h1><h2>Procedure</h2><h3>If the primary fails</h3>"
+            "<h4>Step 1</h4><p>Inspect the queue.</p>"
+            "<h4>Step 2: Stop if the queue is still draining</h4>"
+            "<h4>Step 3</h4><p>Check pending work.</p>"
+            "<h2>Background</h2><h3>Never discard pending work</h3>"
+        )
+        procedure = slot_text(draft, "Procedure")
+        between = procedure.split("Inspect the queue.")[1].split("Check pending work.")[0]
+        self.assertIn("Step 2: Stop if the queue is still draining", between)
+        self.assertIn("[unverified]", between)
+        self.assertRegex(proc.stdout, "If the primary fails.*Step 2: Stop.* -> Procedure")
+        self.assertIn("Never discard pending work", slot_text(draft, "Imported content (unmapped)"))
+
+    def test_top_level_steps_stay_in_order_despite_topic_keywords(self) -> None:
+        _, draft = self.convert(
+            "<h1>Recovery</h1><h2>Step 1: Inspect</h2>"
+            "<h2>Step 2: Confirm the target</h2><h2>Step 3: Contact the owner</h2>"
+        )
+        procedure = slot_text(draft, "Procedure")
+        self.assertLess(procedure.index("Step 1"), procedure.index("Step 2"))
+        self.assertLess(procedure.index("Step 2"), procedure.index("Step 3"))
+
+    def test_heading_links_keep_their_labels_and_do_not_influence_slot_selection(self) -> None:
+        proc, draft = self.convert(
+            '<h1><a href="home">Recovery</a></h1>'
+            '<h2><a href="/contact">Procedure</a></h2>'
+            '<h3>Step 1: Open <a href="/rollback guide">the <em>guide</em></a> or '
+            '<a href="#backup">[backup]</a></h3><p>Inspect the queue.</p>'
+            '<h3>Step 2: <a href="javascript:bad">Stop</a></h3>'
+        )
+        self.assertIn("[Recovery](<home>)", draft)
+        procedure = slot_text(draft, "Procedure")
+        self.assertIn("[Procedure](</contact>)", procedure)
+        self.assertIn(r"Open [the guide](</rollback%20guide>) or [\[backup\]](<#backup>)", procedure)
+        self.assertIn("Step 2: Stop", procedure)
+        for output in (draft, proc.stdout):
+            self.assertNotIn("javascript:", output)
+            self.assertIn("Unusable link or image destinations: 1", output)
 
     def test_code_fence_is_longer_than_backticks_inside_the_command(self) -> None:
         command = "cat <<'EOF'\n```\nliteral document sample\n```\nEOF"

@@ -26,6 +26,17 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- `obs-analysis` distinguishes burn-rate estimates from actual budget use and clarifies
+  how to interpret missing data, empty log results, and trace matches. ThousandEyes checks
+  use the affected platform's events and logs. Moogsoft investigations no longer require
+  maintaining an integration inventory.
+- Grafana dashboard reviews distinguish ownership from save permissions. The offline checker
+  reads full V2 dashboard responses, flags duplicate panel IDs, and recognizes braced rate
+  variables. Dashboard design guidance starts with the reader's decision.
+- `operational-docs` and `scribe` clarify runbook checks, postmortem evidence, and when to
+  assess manual work. Confluence imports retain heading links, conditional steps, and
+  standalone instructions in numbered sequences. After confirmed resolution, runbooks
+  route requested or required retrospectives to `scribe`.
 - `incident-investigation` adapts coaching and board detail to the responder's needs,
   checks the affected population before proposing `no-incident`, and keeps uncertain
   actions visible through handover and closeout. It separates execution from customer

@@ -90,14 +90,13 @@ Hand over: trigger, evidence, attempted steps, current state, and the current ow
 - [ ] For an unchanged version: Change `last_verified` only when incoming rehearsal evidence binds this exact runbook version,
       target, actor, timestamp, and passing outcomes for every step claimed; otherwise leave it unchanged
       (including `null`) and record the gap. Untraversed branches remain untested.
-- [ ] File follow-up **automation candidates** (Crawl→Walk→Run) as tickets after a toil assessment
-      of frequency, effort, and maintenance cost.
-- [ ] If this was an incident, after recovery, hand the timeline and evidence to the `scribe` agent for retrospective documentation.
+- [ ] For recurring, costly, or error-prone manual work, record the known trigger, effort,
+      frequency, and risk in the follow-up for `toil-reduction` assessment.
+- [ ] After confirmed resolution, give `scribe` the timeline and evidence for any requested or required retrospective.
 
 ## Incident history (living-runbook accretion)
 > Append one row per incident or rehearsal that used this runbook — newest first. Rows are evidence:
-> never rewrite or delete them. Three incidents with the same manual fix ⇒ record an automation candidate; assess it
-> with `toil-reduction` before filing.
+> never rewrite or delete them.
 
 | Date (UTC) | Incident / drill ref | Version used | Steps that held | Steps that failed / were missing | Follow-up (disposition / PR or evidence reference) |
 |---|---|---|---|---|---|

@@ -48,10 +48,11 @@ and merge by hand to retain existing history.
 
 ## Slot mapping — where Confluence prose lands in the template
 
-Heading keywords select template slots. Numbered steps such as “Step 1: Contact the service owner”
-stay with their nearest mapped ancestor, as do generic step labels and unmatched subheadings.
-Explicit topics such as “Verification steps” can open a new slot. At the top level, plain step
-labels select Procedure and unmatched headings remain under **Imported content (unmapped)**.
+Headings such as “Step 1: Contact the service owner” stay in sequence under the nearest mapped
+ancestor or, by default, Procedure. Explicit topics such as “Verification steps” can open a new
+slot. Unmatched headings inherit a mapped ancestor or go under **Imported content (unmapped)**.
+The draft keeps heading links and shows each step's source path, including parent conditions.
+Review headings flagged as `[unverified]` in the draft and listed without a body in the report.
 Review the mapping report: escalation/contact and communication headings take precedence over
 procedure/alert words, and keyword matches begin at word boundaries. Mapping is not validation.
 Nested lists retain parent steps; reversed or discontinuous sequences use literal numbered bullets

@@ -106,10 +106,13 @@ def _escape_markup(text: str) -> str:
                    for index, part in enumerate(parts))
 
 
+def _escape_label(text: str) -> str:
+    return re.sub(r"([\\`*_\[\]{}()#+.!|<>~-])", r"\\\1", text)
+
+
 def _reference(label: str, destination: str = "") -> str:
     """A Markdown link whose label is literal text, or the escaped label alone without a destination."""
-    label = " ".join(label.split())
-    label = re.sub(r"([\\`*_\[\]{}()#+.!|<>~-])", r"\\\1", label)
+    label = _escape_label(" ".join(label.split()))
     return f"[{label}](<{destination}>)" if destination else label
 
 
@@ -124,6 +127,7 @@ def _integer(value: str | None) -> int | None:
 class _Section:
     level: int
     heading: str
+    rendered_heading: str = ""
     blocks: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -209,7 +213,7 @@ class _Extractor(HTMLParser):
         if self._ac_depth:
             return
         attributes = dict(attrs)
-        if tag == "a" and self._pre is None and self._heading is None and not self._in_title:
+        if tag == "a" and self._pre is None and not self._in_title:
             self._finish_link()
             if "href" in attributes:
                 self._link = (len(self._text), self._destination(attributes["href"]))
@@ -226,6 +230,8 @@ class _Extractor(HTMLParser):
         elif tag == "pre":
             self._flush_text()
             self._pre = []
+        elif tag == "br" and self._heading is not None:
+            self.handle_data(" ")
         elif tag == "br" and self._pre is not None:
             self._pre.append("\n")
         elif tag == "table":
@@ -279,15 +285,22 @@ class _Extractor(HTMLParser):
         if tag == "title":
             self._in_title = False
         elif tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
-            heading = (self._heading or "").strip()
+            self._finish_link()
+            rendered = " ".join("".join(self._text).split())
+            self._text = []
+            heading = " ".join((self._heading or "").split())
             self._heading = None
             if tag == "h1" and heading and not self.title:
                 self.title = heading
                 self.title_source = "first heading"
-            if heading:
+            if heading or rendered:
                 # A page-title h1 starts a fresh outline. Its own prose is introductory.
-                label = "" if tag == "h1" and heading == self.title else heading
-                self.sections.append(_Section(int(tag[1]), label))
+                label = "" if tag == "h1" and heading == " ".join(self.title.split()) else heading
+                section = _Section(int(tag[1]), label, rendered)
+                if not label and rendered != _reference(heading):
+                    # Keep title links in the intro without putting Markdown in the title or slug.
+                    section.blocks.append(("text", rendered))
+                self.sections.append(section)
         elif tag == "pre" and self._pre is not None:
             code = "".join(self._pre).strip("\n")
             self._pre = None
@@ -307,7 +320,9 @@ class _Extractor(HTMLParser):
                 self.title += data.strip()
                 self.title_source = "title element" if self.title else None
         elif self._heading is not None:
+            # Route on plain text alone. Link destinations belong only in the rendered draft.
             self._heading += data
+            self._text.append(data if self._link is not None else _escape_label(data))
         elif self._pre is not None:
             self._pre.append(data)
         elif data:
@@ -345,8 +360,8 @@ def parse_owner(value: str) -> str:
 
 def map_slot(heading: str, parent_slot: str | None = None) -> str | None:
     lowered = heading.lower()
-    if parent_slot and re.match(r"step\s+#?\d+\b", lowered):
-        return parent_slot
+    if re.match(r"step\s+#?\d+\b", lowered):
+        return parent_slot or "Procedure"
     for slot, pattern in _SLOT_PATTERNS:
         if pattern.search(lowered):
             return slot or parent_slot or "Procedure"
@@ -401,33 +416,45 @@ def render_blocks(blocks: list[tuple[str, str]]) -> list[str]:
 
 
 def _map_sections(sections: list[_Section]):
-    """Place each non-empty source section in its template slot, or keep it under its own heading.
+    """Place each source section in its template slot, or keep it under its own heading.
 
-    Returns (mapped slot -> lines, unmapped lines, one report line per placement).
+    Returns mapped lines by slot, unmapped lines, and the placement report with warnings.
     """
     mapped: dict[str, list[str]] = {}
     unmapped: list[str] = []
     placements: list[str] = []
-    ancestors: list[tuple[int, str | None]] = []
-    for section in sections:
-        while ancestors and ancestors[-1][0] >= section.level:
+    ancestors: list[tuple[_Section, str | None]] = []
+    for index, section in enumerate(sections):
+        while ancestors and ancestors[-1][0].level >= section.level:
             ancestors.pop()
         heading = section.heading
         if heading:
             slot = map_slot(heading, ancestors[-1][1] if ancestors else None)
-            ancestors.append((section.level, slot))
+            ancestors.append((section, slot))
         else:
             slot = "Purpose & scope"
         if not section.blocks:
-            continue
-        body = render_blocks(section.blocks)
-        if slot:
-            note = f"*(from source section: “{heading}”)*" if heading else ""
-            mapped.setdefault(slot, []).extend(([note, ""] if note else []) + body)
-            placements.append(f"  mapped   “{heading or '(intro)'}” -> {slot}")
+            # Parent headings appear in their children's paths. A leaf can be a step on its own.
+            has_children = index + 1 < len(sections) and sections[index + 1].level > section.level
+            if not heading or has_children:
+                continue
+        source = " → ".join(f"“{part.heading}”" for part, _ in ancestors) or "“(intro)”"
+        path = [part.rendered_heading for part, _ in ancestors]
+        if section.blocks:
+            body = render_blocks(section.blocks)
         else:
-            unmapped += [f"### {heading}", "", *body]
-            placements.append(f"  unmapped “{heading}” -> Imported content (unmapped)")
+            placements.append(f"  warning: {source} has no body")
+            body = ["*[unverified] Source heading only.*", ""]
+        if slot:
+            if heading:
+                rendered = " → ".join(f"“{name}”" for name in path)
+                note = f"*(from source section: {rendered})*" if section.blocks else f"**{rendered}**"
+                body = [note, "", *body]
+            mapped.setdefault(slot, []).extend(body)
+            placements.append(f"  mapped   {source} -> {slot}")
+        else:
+            unmapped += [f"### {' → '.join(path)}", "", *body]
+            placements.append(f"  unmapped {source} -> Imported content (unmapped)")
     return mapped, unmapped, placements
 
 

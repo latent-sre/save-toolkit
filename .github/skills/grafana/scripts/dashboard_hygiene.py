@@ -9,9 +9,10 @@ need human review: fixed UIDs can be intentional in provisioned dashboards, and 
 is not type evidence. Prefer dashboard-linter (v0.5.2+ reads V2) where installed for real
 query/schema validation; this helper is the portable fallback.
 
-Which model shapes it accepts:
+Accepted dashboard models
   * Classic / V1 `spec`  — the `panels[]` + `templating.list[]` shape
   * an app-platform wrapper — `{apiVersion, kind, metadata, spec}`; the `spec` is unwrapped
+  * a legacy GET or full `grafana_read.py dashboard` response, including a nested V2 resource
   * V2 (`elements`/`layout`, v2beta1/v2 query shape) — mapped onto the Classic panel shape first;
     every rule applies, and an unknown layout or element kind is refused rather than half-checked.
 
@@ -101,21 +102,21 @@ def require_shape(value, expected, where, *, nullable=False):
         raise InputShapeError(f"{where} must be {kind}")
 
 
-def walk_panels(items, where):
-    """Yield (location, panel) for every non-row panel, descending into collapsed rows.
+def walk_panels(items, where, *, include_rows=False):
+    """Yield (location, panel) in tree order, including rows only for dashboard-wide ID checks.
 
-    The one row descent: it checks the shapes it traverses itself (each container, panel object and
-    type), so neither validation nor checking can walk a panel the other would read differently.
+    Validate each container, panel and type here so all checks traverse the same tree.
     """
     require_shape(items, list, where, nullable=True)
     for index, panel in enumerate(items or []):
         location = f"{where}[{index}]"
         require_shape(panel, dict, location)
         require_shape(panel.get("type"), str, f"{location}.type", nullable=True)
-        if panel.get("type") == "row":
-            yield from walk_panels(panel.get("panels"), f"{location}.panels")
-        else:
+        is_row = panel.get("type") == "row"
+        if include_rows or not is_row:
             yield location, panel
+        if is_row:
+            yield from walk_panels(panel.get("panels"), f"{location}.panels", include_rows=include_rows)
 
 
 def validate_shape(spec: dict, root_path="$"):
@@ -182,16 +183,17 @@ def rate_call_spans(expr):
 
 
 def locate_spec(model: dict) -> tuple[dict, str]:
-    """Return the dashboard spec and its JSON path, for a bare model, a k8s wrapper or a legacy GET."""
-    require_shape(model, dict, "$")
-    if "spec" in model and "apiVersion" in model:
-        require_shape(model["spec"], dict, "$.spec")
-        return model["spec"], "$.spec"
-    # a legacy GET returns {dashboard, meta}
+    """Unwrap the full response and then the stored resource, keeping the source JSON path."""
+    path = "$"
+    require_shape(model, dict, path)
     if "dashboard" in model and "meta" in model:
-        require_shape(model["dashboard"], dict, "$.dashboard")
-        return model["dashboard"], "$.dashboard"
-    return model, "$"
+        # The reader also emits a derived panel_view. Only the native dashboard is authoritative.
+        model, path = model["dashboard"], "$.dashboard"
+        require_shape(model, dict, path)
+    if "spec" in model and "apiVersion" in model:
+        model, path = model["spec"], path + ".spec"
+        require_shape(model, dict, path)
+    return model, path
 
 
 def panel_findings(panel: dict, where: str):
@@ -281,11 +283,12 @@ def _text_query_findings(expr, location):
     query_code = _code_only(expr)
     spans = rate_call_spans(query_code)
     for function, start, end in spans:
-        windows = RANGE_SELECTOR.findall(query_code[start:end])
-        selected_total = (function == "increase"
-                          and windows and all(w.strip() == "$__range" for w in windows))
-        if windows and not selected_total and not any("$__rate_interval" in w for w in windows):
-            yield _rate_finding(expr[start:end], location)
+        windows = {w.strip() for w in RANGE_SELECTOR.findall(query_code[start:end])}
+        if not windows or windows & {"$__rate_interval", "${__rate_interval}"}:
+            continue
+        if function == "increase" and windows <= {"$__range", "${__range}"}:
+            continue
+        yield _rate_finding(expr[start:end], location)
     for match in COUNTER_NAME.finditer(query_code):
         if not any(start <= match.start() < end for _, start, end in spans):
             yield _counter_finding(match.group(1), location)
@@ -317,6 +320,24 @@ def query_findings(panel: dict, where: str, *, query_analysis=None):
             yield from _text_query_findings(expr, location)
 
 
+def duplicate_panel_id_findings(spec: dict, root_path: str):
+    """Report ambiguous selections without requiring draft panels to have assigned IDs."""
+    first: dict[int, str] = {}
+    for location, panel in walk_panels(spec.get("panels"), f"{root_path}.panels", include_rows=True):
+        panel_id = panel.get("id")
+        if type(panel_id) is not int or panel_id <= 0:
+            continue
+        label = panel.get("_element") or panel.get("title")
+        if isinstance(label, str) and label:
+            location += f" ({label!r})"
+        if panel_id in first:
+            yield Finding("duplicate-panel-id", f"panel id={panel_id}",
+                          f"{first[panel_id]} and {location} share ID {panel_id}. "
+                          "Panel selection and rendering are ambiguous.")
+        else:
+            first[panel_id] = location
+
+
 def template_findings(spec: dict):
     for variable in (spec.get("templating") or {}).get("list") or []:
         if variable.get("includeAll") and not (variable.get("allValue") or "").strip():
@@ -341,13 +362,14 @@ def check(spec: dict, *, query_analysis=None) -> list[Finding]:
                          query_analysis=query_analysis)
 
 
-def _check_panels(spec, panels, *, query_analysis=None):
+def _check_panels(spec, panels, *, root_path="$", query_analysis=None):
     findings: list[Finding] = []
     for panel in panels:
         where = (panel.get("title") or "").strip() or f"panel id={panel.get('id')}"
         for rules in (panel_findings, datasource_findings):
             findings.extend(rules(panel, where))
         findings.extend(query_findings(panel, where, query_analysis=query_analysis))
+    findings.extend(duplicate_panel_id_findings(spec, root_path))
     findings.extend(template_findings(spec))
     findings.extend(tag_findings(spec))
     return findings
@@ -373,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("path", help="dashboard JSON: a bare model, a k8s wrapper, or a legacy GET body")
+    parser.add_argument("path", help="dashboard JSON from a model, API resource, legacy GET or full grafana_read.py response")
     parser.add_argument("--format", choices=("text", "json"), default="text", help="report format (default: text)")
     parser.add_argument("--quiet", action="store_true", help="print only the text summary; JSON keeps all findings")
     args = parser.parse_args(argv)
@@ -409,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
             return cannot_check("unsupported_model", "no `panels` key: this does not look like a Classic/V1 dashboard model")
         panels = validate_shape(spec, root_path)
         query_analysis = []
-        findings = _check_panels(spec, panels, query_analysis=query_analysis)
+        findings = _check_panels(spec, panels, root_path=root_path, query_analysis=query_analysis)
         panel_count = len(panels)
     except (InputShapeError, RecursionError) as exc:  # rows nested past the recursion limit overflow the walk
         code = "input_too_deep" if isinstance(exc, RecursionError) else "invalid_shape"

@@ -3,8 +3,8 @@
 ## Scope, spansets, and version-gated features
 
 - Intrinsics use `scope:name` (or shorthand like `duration`); custom attributes use `scope.name`.
-  Conditions inside one `{ ... }` block match the same span; spansets joined with `&&` match
-  different spans within the same trace.
+  Use `{ A && B }` when both conditions must hold on the same span. Use `{ A } && { B }` when
+  both must occur within the same trace. One span may satisfy both selectors.
 - Structural operators, metrics functions, `select()`, and event/link/instrumentation scopes depend
   on deployed Tempo version and block format. Metrics query max lookback is configured via
   `query_frontend.metrics.max_duration` and tenant `max_metrics_duration`. Direct TraceQL alerting
