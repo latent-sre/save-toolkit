@@ -92,7 +92,7 @@ Hand over: trigger, evidence, attempted steps, current state, and the current ow
       (including `null`) and record the gap. Untraversed branches remain untested.
 - [ ] For recurring, costly, or error-prone manual work, record the known trigger, effort,
       frequency, and risk in the follow-up for `toil-reduction` assessment.
-- [ ] If this was an incident, after recovery, hand the timeline and evidence to the `scribe` agent for retrospective documentation.
+- [ ] After confirmed resolution, give `scribe` the timeline and evidence for any requested or required retrospective.
 
 ## Incident history (living-runbook accretion)
 > Append one row per incident or rehearsal that used this runbook — newest first. Rows are evidence:

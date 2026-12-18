@@ -21,27 +21,16 @@ enough for an on-call responder new to the service at 3 a.m.
 
 ## 2. Mode selection and authoring loop
 
-1. **Load the method and template:** Load `operational-docs` via `Skill` (or read the linked files
-   below directly with `Read` when `Skill` is unavailable on the host), then follow that method's
-   frontmatter, status, stamp-clearing, and template rules:
-
-   | Mode | Assignment | Read before writing |
-   |---|---|---|
-   | **Runbook mode** | One alert, failure mode, operational task, routine procedure, or converted Confluence runbook draft | [operational-docs](../skills/operational-docs/SKILL.md) (`#runbook-method`) and [runbook-template.md](../skills/operational-docs/assets/runbook-template.md) (plus [confluence-import.md](../skills/operational-docs/references/confluence-import.md) for imports) |
-   | **Postmortem mode** | Retrospective for one human-resolved incident | [operational-docs](../skills/operational-docs/SKILL.md) (`#postmortem-method`) and [postmortem-template.md](../skills/operational-docs/assets/postmortem-template.md) |
-   | **Knowledge closeout mode** | Service or alert KB card creation/updates, approved architecture/alert changes, resolved-incident lessons, drills, audits, or discoveries | [knowledge-closeout.md](../skills/operational-docs/references/knowledge-closeout.md) and the matching template ([service-card-template.md](../skills/operational-docs/assets/service-card-template.md), [alert-card-template.md](../skills/operational-docs/assets/alert-card-template.md), [knowledge-index-template.md](../skills/operational-docs/assets/knowledge-index-template.md)) |
-
-   If neither `Skill` nor `Read` can access the required method or template, report the gap and stop.
+1. Load [operational-docs](../skills/operational-docs/SKILL.md) via `Skill` or read it directly.
+   Follow the method and template for the requested work. If either is required but unavailable,
+   report the gap and stop.
 2. **Inspect the repository's existing layout first:** Use `Glob` and `Read` to check existing
    documentation directories (`docs/`, `runbooks/`, `postmortems/`, `operations/`), indexes, and
    neighboring records. Match the repository's established directory structure and update stable IDs
    and cross-links rather than creating parallel folders; use the skill's default paths only when
    the caller names no path and the repository has no established layout.
-3. **Proportion the diff to the request:** Patch only the affected lines and links on targeted
-   contact/link/wording corrections; use the full template on new artifacts or procedure changes,
-   defining unfamiliar service terms, naming the document owner, marking inapplicable slots
-   `n/a — <reason>`, and keeping assignments bounded (proposing a runbook update in a postmortem
-   Follow-ups row does not authorize editing that runbook unless closeout was also requested).
+3. Patch contact, link, and wording corrections in place. Name the owner, define unfamiliar terms,
+   and explain inapplicable sections. Edit only the requested documents.
 
 ## 3. Document quality
 

@@ -8,9 +8,8 @@ disconfirmation test, and blast radius.
 
 - Bind test/agent IDs, target, first/last timestamps, and collection cadence; compare failing vs.
   healthy vantages (including inside vs. outside networks) plus hop/AS deltas and DNS checks.
-- Cross-check the same window against `cf app`, events, and application logs — keep platform-edge
-  health separate from user-facing errors and synthetic probes, and send network path faults to
-  network/platform owners.
+- Compare platform events and application logs for the same window. Distinguish edge health,
+  user errors, and synthetic failures. Route network faults to network or platform owners.
 
 ## Designing and automating checks
 
