@@ -30,9 +30,9 @@ Decode any `Reference #…` promptly while its edge logs remain available.
   DataStream 2 queries change nothing. Production debug-header requests stay **recommend-for-human**
   so the human runs them with their own debug token.
 - **Delivery config is change-managed work.** Editing a property version is Tier 1 (prepare); any
-  activation (staging or production) or cache purge is a live change requiring an approval gate and
-  rollback/recovery path, with production routed through `production-change-gate` and a human
-  release owner.
+  activation (staging or production) or cache purge is a live change executed only by a human
+  release owner or approved protected automation (never by an agent), requiring an approval gate
+  and rollback/recovery path, with production routed through `production-change-gate`.
 - **WAF policy changes are security changes.** Send false-positive evidence and sampled requests to
   the human security policy owner; never loosen a protection directly.
 
@@ -40,7 +40,7 @@ Decode any `Reference #…` promptly while its edge logs remain available.
 
 | Need | Reference |
 |---|---|
-| Edge vs origin evidence: Edge Diagnostics, reference numbers, cache status by hop, debug headers, DataStream 2 SPL, offload reports, WAF events | [Edge triage](./references/edge-triage.md) |
+| Edge vs origin evidence: Edge Diagnostics, reference numbers, cache status by hop, debug headers, DataStream 2 queries (SPL example), offload reports, WAF events | [Edge triage](./references/edge-triage.md) |
 | Property Manager change flow: versions, staging/production activation, fast fallback, config-as-code, diff checklist | [Property config](./references/property-config.md) |
 | Cache purge: invalidate vs delete, scope, network, origin load | [Cache purge](./references/property-config.md#cache-purge) |
 | Real-user monitoring: beacons, Core Web Vitals, back-end vs front-end time slicing | [mPulse RUM](./references/mpulse-rum.md) |

@@ -30,6 +30,26 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
   `incident-investigation` and `operational-docs`, and replace leftover bracketed label
   tags with plain prose in `database-reliability`, `resilience-analysis`, `pcf-ops`,
   `production-change-gate`, `grafana`, and `cicd-github`.
+- `database-reliability` restores PostgreSQL partitioned `ON ONLY` concurrent indexing,
+  `lock_timeout` vs. `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY`, lock-queue
+  and `NOT VALID` version details, SQL Server `LOCK_TIMEOUT` Error 1222/`XACT_ABORT` and
+  `WAIT_AT_LOW_PRIORITY` rules, plan-only `EXPLAIN` and `idle in transaction` blockers, and
+  fail-fast restore drill checks.
+- `resilience-analysis` separates caller elapsed deadlines from uncanceled downstream slot
+  occupancy and covers retry amplification and metastable recovery traps. `toil-reduction`
+  replaces an internal eval token, adds least-privilege/rate-cap/kill-switch automation
+  controls, and routes monitoring toil to `observability-engineer`. `root-cause` adds
+  verification guidance for flaky/race failures. `agent-authoring` notes plugin-agent paths,
+  cooperative-only delegate `Agent(...)` allowlists, and fail-open hook checks.
+- `production-change-gate` fixes GitHub branch-protection and immutable-release API paths,
+  marks `gh api`/`gh release verify*` as unguarded-lane checks, and aligns its Grafana
+  carve-out and incident fast-path exclusions with `observability-engineer` and
+  `incident-investigation`.
+- `gcp-ops` corrects Cloud Run `max-instances` concurrency guidance, flags `severity=DEFAULT`
+  and `--limit=50` Cloud Logging blind spots, and adds `--remove-tags`. `pcf-ops` clarifies
+  canary percentage weights, quota overlap, `-f` prompts, and rolling rollback quota.
+  `akamai-edge` marks staging `curl` and activations human-executed, tracks DataStream 2
+  `client_aborts`, and avoids hardcoding Splunk for SIEM/DataStream destinations.
 - `sre-assistant` adds `stack-profile` to its required on-demand skills to close the signal-destination
   routing loop with `gcp-ops`, `pcf-ops`, and `akamai-edge`.
 - `python-craft`, `go-craft`, `api-craft`, and `frontend-craft` add cross-skill composition pointers

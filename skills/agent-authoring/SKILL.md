@@ -3,7 +3,7 @@ name: agent-authoring
 description: >-
   Write or repair prompts, agents, skills, tool descriptions, graders, workflow graphs, and
   handoffs. Diagnose missed triggers and wrong tool choices, review agent authority, or
-  design bounded evaluation loops.
+  design bounded evaluation loops (loop engineering).
 ---
 
 # Agent authoring

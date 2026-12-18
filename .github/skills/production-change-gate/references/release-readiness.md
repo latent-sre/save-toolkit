@@ -17,11 +17,14 @@ requires `gate: production` in [SKILL.md](../SKILL.md).
 
 Bind the shipping artifact to the exact bytes tested below production (`cicd-github` produces provenance).
 
-- **GitHub Releases:** Inspect the release (`gh api repos/{owner}/{repo}/releases/tags/{tag}` → `"immutable": true`;
-  new releases also check `.../immutable-releases` → `"enabled": true`) and verify attestations binding
+- **GitHub Releases:** (Human or unguarded-lane checks; `gh api` and `gh release verify*` are denied
+  under `readonly-guard.py`.) Inspect the release (`gh api repos/{owner}/{repo}/releases/tags/{tag}`
+  → `"immutable": true`; new releases also check `gh api repos/{owner}/{repo}/immutable-releases`
+  → `"enabled": true`) and verify attestations binding
   repository, tag, commit, and digest with `gh release verify {tag}` and `gh release verify-asset {tag} {file}`
   (auto-generated source archives are excluded). If repository policy requires extra tag rulesets,
-  inspect `gh api repos/{owner}/{repo}/rulesets` / `.../rulesets/{id}` (`target: tag`, `enforcement: active`,
+  inspect `gh api repos/{owner}/{repo}/rulesets` and `gh api repos/{owner}/{repo}/rulesets/{id}`
+  (`target: tag`, `enforcement: active`,
   update/deletion rules, and `bypass_actors`, noting `bypass_actors` requires write access to view).
 - **Other distribution paths:** Verify an immutable digest or deletion-protected versioned object
   (container digest, signed checksum, versioned object) resolving to the tested lower-environment bytes.

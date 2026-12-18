@@ -1,9 +1,9 @@
 ---
 name: gcp-ops
 description: >-
-  Investigate application-side GCP failures during the migration — Cloud Run services and
-  revisions, gcloud logging reads, what-changed correlation against revision deploys, and the
-  project-vs-platform boundary. Triggers: 'the Cloud Run service is 503ing', 'read the GCP logs',
+  Investigate application-side GCP Cloud Run failures — services and revisions, gcloud logging
+  reads, what-changed correlation against revision deploys, and the project-vs-platform boundary.
+  Triggers: 'the Cloud Run service is 503ing', 'read the GCP logs',
   'container failed to listen on PORT', 'roll back the Cloud Run service to the previous
   revision'. Use stack-profile to identify runtime and ownership constraints, obs-analysis
   for log queries, and pcf-ops for the PCF side of a migration.
@@ -53,6 +53,10 @@ gcloud logging read 'resource.type=cloud_run_revision AND resource.labels.servic
 Keep single quotes, `--freshness`, and `--limit`, and validate `<service>`/`<region>` as lowercase
 alphanumeric/hyphen identifiers. This PowerShell-safe filter keeps `ERROR+` and omits `429` aborts
 logged at `WARNING` — query `httpRequest.status=429` separately when checking capacity rejections.
+Because unstructured stdout/stderr stack traces land at `severity=DEFAULT`, check
+`gcloud run services logs read` when structured `ERROR+` logs are empty during active 5xxs.
+`gcloud logging read` returns newest entries first (`--order=desc`), so under heavy error bursts
+`--limit=50` can truncate to seconds; record the actual UTC span covered by the returned rows.
 For historical UTC windows, bucket/view selection, and Cloud Logging dialect details, load `obs-analysis`.
 
 ## Reading failures
@@ -63,7 +67,7 @@ For historical UTC windows, bucket/view selection, and Cloud Logging dialect det
 | 429 | `"…aborted because there was no available instance."` | Check instance count vs. max instances; below max points to traffic burst, slow startup, or long requests |
 | 500 | `"…no available instance"` or `"…instance could not start successfully"` | Below-max burst (check min instances, startup time, retries) vs. startup/Secret Manager failure (read startup logs) |
 | 503 | `"…the HTTP response was malformed or connection to the instance had an error."` | Check in order: [OOM](#oom-evidence); `LIVENESS HTTP probe failed`; framework timeout shorter than request (`server.setTimeout`, Gunicorn `WORKER TIMEOUT`); VPC connector or >800 rps/instance TCP socket exhaustion (verify container `h2c` support before recommending HTTP/2) |
-| 503 | `"…probably has reached its maximum container instance limit."` | Instance count vs. max instances and CPU; recommend raising max instances or lowering concurrency |
+| 503 | `"…probably has reached its maximum container instance limit."` | Instance count vs. max instances and CPU/memory headroom; recommend raising `max-instances` (checking regional quota) or raising concurrency if instances have headroom and are concurrency-safe (lower concurrency only when high concurrency is saturating CPU/memory and inflating latency) |
 | 504 | `"…reached the maximum request timeout."` | Compare revision request timeout against slow downstream call; check retry safety before raising timeout (work may still complete) |
 
 If errors appear across multiple services/jobs simultaneously, check for a **billing spend cap**
@@ -92,12 +96,13 @@ Confirm each destination can handle its proposed load and is compatible with cur
   current target. If the prior allocation is unknown, ask the release owner for the record before
   proposing percentages. See the [traffic assignment reference](https://docs.cloud.google.com/sdk/gcloud/reference/run/services/update-traffic).
 - **Tagged URL only.** Restore the recorded tag target with `--update-tags <tag>=<revision>`, or
-  propose retiring a newly introduced tag with caller agreement. Keep the healthy service allocation.
+  propose retiring a newly introduced tag with `--remove-tags <tag>` and caller agreement. Keep the healthy service allocation.
 - **Upstream routing.** If a load balancer host or path rule selects the failing destination, take
   that rule and its recorded prior target to the routing owner.
 
-The human release owner executes the approved Tier 2 change under `production-change-gate` (ITO
-approves in TLC for declared incidents). Read back effective routes and verify responses on the
+The human release owner executes the approved Tier 2 change under `production-change-gate` (the
+incident commander or authorized change approver approves in the active incident channel for
+declared incidents). Read back effective routes and verify responses on the
 affected URL and 429s in request logs afterward.
 
 ## Cloud Foundry → Cloud Run mapping
