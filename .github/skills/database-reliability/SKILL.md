@@ -39,6 +39,7 @@ which decision depends on the assumption and continue the analysis the evidence 
 
 ## Return
 
-Lead with the decision, evidence, and material gaps. Label claims `[verified]`, `[sourced]`,
-or `[unverified]`. Name the next check and owner. Route implementation to `software-engineer`,
-with `api-craft` for HTTP contracts.
+Lead with the decision, evidence, and material gaps. Distinguish directly observed results, cited
+records, and unverified assumptions (using the invoking agent's evidence labels when required).
+Name the next check and owner. Route implementation to `software-engineer`, with `api-craft` for
+HTTP contracts.

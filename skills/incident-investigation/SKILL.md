@@ -230,10 +230,12 @@ record used for reasoning, not an additional output table:
 
 `source/label | target and population | value and unit | event/observation time | covered window | status/limits`
 
-Use a short source name consistently. Pasted observations are `[sourced]`; a helper's `[verified]`
-covers what it read, such as an export's contents. A proposed or unavailable check is not an
-observation. Unknown time, scope or coverage stays explicit. Keep event time, collection time,
-aggregation window, and alert delivery separate. A saved record remains historical when repeated.
+Use a short source name consistently. Evidence labels are `[verified]` (directly observed or
+run by an authorized helper, bounded to what it read such as an export's contents), `[sourced]`
+(cited from a named record or pasted observation), and `[unverified]` (anything else). A proposed
+or unavailable check is not an observation. Unknown time, scope or coverage stays explicit. Keep
+event time, collection time, aggregation window, and alert delivery separate. A saved record
+remains historical when repeated.
 
 Update the record before interpreting it:
 
@@ -338,7 +340,7 @@ Return the packet to the invoking caller (the human requester for direct use), w
 handoffs. Include only requested assignments under Next owners.
 The UTC fields below are the receiving contract, not a change to the Eastern conversation display.
 Convert only dated, zoned source times; retain an unresolved source time with its gap rather than
-inventing a UTC value.
+inventing a UTC value. Fill each `[label]` with `[verified]`, `[sourced]`, or `[unverified]`.
 
 ```
 Closeout — <INC id> · <application> · <platform>

@@ -226,6 +226,6 @@ does not guarantee zero downtime. Revision retention limits the rollback; see
 `pcf-ops`. A job timeout or cancellation during `cf push` likely leaves the
 platform rollout running, so check `cf app` before choosing. Static validation
 cannot prove foundation reachability, credential validity, application health, or rollback success;
-keep those `[unverified]` until the human-approved run produces evidence. Report the workflow and
+treat those as unverified until the human-approved run produces evidence. Report the workflow and
 artifact SHA, PCF API/org/space identifiers without credentials, environment, runner group,
 manifest, verification commands, rollback commands, and the approval still required.

@@ -55,7 +55,9 @@ and deadlines.
 
 ## Substantiate findings and readiness
 
-Bind every material finding (`[verified]`, `[sourced]`, `[unverified]`) to target, method, and time:
+Bind every material finding to target, method, and time, distinguishing directly observed results,
+cited records, and unverified assumptions (using the invoking agent's evidence labels when
+required):
 
 | Result | Meaning |
 |---|---|

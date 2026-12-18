@@ -26,6 +26,10 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Define `[verified]`, `[sourced]`, and `[unverified]` evidence labels inline in
+  `incident-investigation` and `operational-docs`, and replace leftover bracketed label
+  tags with plain prose in `database-reliability`, `resilience-analysis`, `pcf-ops`,
+  `production-change-gate`, `grafana`, and `cicd-github`.
 - `database-reliability` restores PostgreSQL partitioned `ON ONLY` concurrent indexing,
   `lock_timeout` vs. `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY`, lock-queue
   and `NOT VALID` version details, SQL Server `LOCK_TIMEOUT` Error 1222/`XACT_ABORT` and
