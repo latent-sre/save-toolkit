@@ -60,10 +60,11 @@ so Markdown cannot renumber them.
 
 Compare the draft with the rendered source before review. The converter reports dropped macros/media
 (script and style blocks count as media), flattened tables (one line per row, cells joined by ` | `),
-uncopied images and unusable destinations in stdout and References. Usable links
-and image references survive, but relative files must be transferred or paths repaired. Inspect
-missing diagrams, attachments and source sections beyond the reported counts; rendered export may
-already have omitted them. Complete missing expected outcomes, recovery and escalation from evidence
+uncopied images and unusable destinations in stdout and References. Images in page titles are
+counted and omitted. Check any image-interrupted command against the source before using it.
+Linked images retain separate link and image destinations. Repair relative paths or transfer
+their targets. Check for missing diagrams, attachments and sections even when loss counts are
+zero. Exports can omit them. Complete missing expected outcomes, recovery and escalation from evidence
 under the [runbook method](../SKILL.md#runbook-method).
 
 ## Provenance rules

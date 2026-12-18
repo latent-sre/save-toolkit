@@ -41,7 +41,7 @@ their owning lanes.
 
 ## Ownership and dependency lookup
 
-Look up records directly or via `repository-investigator`, even during incidents. Keep reads scoped.
+Use scoped reads directly or via `sre-assistant` or `repository-investigator`, even during incidents.
 Route response decisions to `incident-investigation`. Identifying a pager never authorizes paging.
 
 - Read the supplied card first. Otherwise use the documented index and cards, defaulting to

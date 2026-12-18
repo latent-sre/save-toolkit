@@ -443,6 +443,33 @@ class ConfluenceContentTest(ConverterTest):
                 )
                 self.assertIn("Image attachments not copied: 1", proc.stdout)
 
+    def test_inline_code_uses_a_longer_delimiter_and_literal_angle_brackets(self) -> None:
+        _, draft = self.convert('<p>Run <code>show `field` &lt;name&gt;</code> or <tt>``raw``</tt>.</p>')
+        self.assertIn("Run ``show `field` <name>`` or ``` ``raw`` ```.", draft)
+
+    def test_linked_image_preserves_both_destinations_without_nested_markdown(self) -> None:
+        _, draft = self.convert('<p>Open <a href="guide.html"><img src="map.png" alt="Map"></a> here.</p>')
+        self.assertIn("[Map](<guide.html>)", draft)
+        self.assertIn("](<map.png>)", draft)
+        self.assertEqual(draft.count("map.png"), 1)
+
+    def test_title_and_command_images_never_supply_command_text(self) -> None:
+        proc, draft = self.convert(
+            '<title>Recovery<img alt="badge" src="header.png"></title>'
+            '<h2>Procedure</h2><pre>first\nbefore<img src="map.png" alt="map">after</pre><p>Next step.</p>'
+        )
+        self.assertIn("# Runbook: Recovery\n", draft)
+        self.assertNotIn("header.png", slot_text(draft, "Purpose & scope"))
+        procedure = slot_text(draft, "Procedure")
+        self.assertNotIn("beforeafter", procedure)
+        self.assertIn("`first`  \n`before`", procedure)
+        self.assertLess(procedure.index("before"), procedure.index("map.png"))
+        self.assertLess(procedure.index("map.png"), procedure.index("after"))
+        self.assertLess(procedure.index("after"), procedure.index("Next step."))
+        self.assertIn("[unverified]", procedure)
+        for output in (draft, proc.stdout):
+            self.assertIn("Image attachments not copied: 2", output)
+
     def test_inline_markup_cannot_change_a_command_written_in_prose(self) -> None:
         _, draft = self.convert(
             '<h1>Recovery</h1><h2>Procedure</h2>'
@@ -610,6 +637,16 @@ class ConfluenceImportPathTest(ConverterTest):
         "body": {"view": {"value": "<h1>Symptoms</h1><p>Order queue depth keeps growing.</p>"
                                     "<h1>Steps</h1><ol><li>Check the router state.</li></ol>"}},
     })
+
+    def test_provenance_values_stay_on_one_literal_line(self) -> None:
+        page = json.loads(self.PAGE_JSON)
+        page["version"] = {"number": "7\n## Note", "createdAt": "Monday\u2028[details](page)"}
+        _, draft = self.convert(json.dumps(page), name="review`notes.json")
+        entries = draft.split("**Import provenance**")[1].strip().splitlines()
+        self.assertTrue(all(line.startswith("- ") for line in entries))
+        self.assertIn("- Source file: ``review`notes.json``", entries)
+        self.assertIn("- Source page version: `7 ## Note`", entries)
+        self.assertIn("- Source page last modified: `Monday [details](page)`", entries)
 
     def test_page_json_supplies_title_version_and_keeps_every_h1_section(self) -> None:
         proc, draft = self.convert(self.PAGE_JSON, name="page.json")

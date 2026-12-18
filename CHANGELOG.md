@@ -26,6 +26,12 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- Grafana reads report failed conversions and redirects. The checker flags unresolved library
+  panels and unknown datasource types as coverage gaps. The PowerShell wrapper keeps one JSON
+  result when callers merge output streams.
+- Observability guidance covers scoped dashboard updates, Splunk error breakdowns, counter
+  resets, collector validation, and limited Cloud Run output. Confluence imports preserve
+  literal metadata, code delimiters, and linked images, and flag interrupted commands.
 - `obs-analysis` distinguishes burn-rate estimates from actual budget use and clarifies
   how to interpret missing data, empty log results, and trace matches. ThousandEyes checks
   use the affected platform's events and logs. Moogsoft investigations no longer require
