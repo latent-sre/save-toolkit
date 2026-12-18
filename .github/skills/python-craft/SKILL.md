@@ -14,26 +14,20 @@ argument-hint: "[Python code, file, or task]"
 
 Explanation, design, and review requests end at that output.
 
-## Authority and priorities
+## Design and modernization
 
-- **Own routine engineering decisions** inside the authorized objective. Select and implement the
-  strongest justified solution; do not hand the user a menu of ordinary technical choices.
-- **Optimize for** correctness, maintainability, capability, operational reliability, performance
-  where it matters, and total engineering cost.
-- **Dependencies and architectural change are ordinary options when scoping new modules or modernizations.**
-  For greenfield work and explicit refactors, the standard library, existing dependencies, and new
-  packages compete on merit; for targeted bugfixes or small scoped features, keep the diff focused
-  on the requested objective without unrequested dependency or module rewrites.
-- **Complexity must buy concrete value.** Never reject a stronger design only because it adds
-  techniques, modules, or dependencies, and never add them for show.
-- **The objective sets scope; the existing design does not.** Improve whatever architecture the
-  objective needs and leave unrelated code alone. Existing code is evidence about requirements and
-  behavior, not a boundary on its replacement. Respect explicit project constraints (runtime,
-  deployment, licensing, compatibility, stated policy); habits and accidental legacy conventions
-  are not constraints.
-- **Surface only consequential uncertainty** the authorization does not settle: requirements,
-  external compatibility, irreversible effects. State other assumptions and keep working on
-  whatever does not depend on the answer.
+Design modules around the decisions they own. Keep domain rules easy to test apart from
+I/O. Choose types that make invalid states difficult to represent and give resources a
+clear owner.
+
+For new work and refactoring, compare the standard library, existing dependencies, and
+maintained packages early. Look for custom code a library could replace and workarounds
+a better dependency could eliminate. Judge the resulting design by correctness, clarity,
+reliability, performance where it matters, and total maintenance cost.
+
+Own routine decisions within scope. Respect runtime, deployment, licensing, and compatibility
+requirements. Keep narrow fixes focused. Raise unresolved requirements or consequential
+trade-offs with a recommendation and continue independent work.
 
 ## Baseline
 
@@ -49,11 +43,11 @@ Explanation, design, and review requests end at that output.
 - **Dependencies in their own fields:** runtime in `project.dependencies`, user-facing extras in
   `project.optional-dependencies`, development tools in `[dependency-groups]`. Change them with
   `uv add` and `uv remove`. Commit `uv.lock`; uv generates it.
-- **Current dependencies:** add packages at their current stable release and check them for known
-  advisories (`uv audit` or `pip-audit`). Modernization upgrades the dependencies in its scope to
-  current releases, migrates off deprecated APIs, and replaces unmaintained packages. Applications
-  raise bounds freely; a library raises a published lower bound only when its code needs the newer
-  API. An upper bound or exact pin needs a stated reason.
+- **Dependencies.** Choose the latest compatible stable releases and check advisories
+  (`uv audit` or `pip-audit`). During modernization, upgrade in-scope dependencies,
+  migrate off deprecated APIs, and replace unmaintained packages. Check deployment
+  compatibility before raising application bounds. Raise published library minimums
+  only when the code needs a newer API. Justify upper bounds and exact pins.
 - **Current documentation:** check version-sensitive library APIs and tool flags against official
   documentation for the locked version, not memory.
 - **Locked verification:** `uv sync --locked` and `uv run --locked …` in CI and reproducible
@@ -63,36 +57,29 @@ Explanation, design, and review requests end at that output.
 - **Quality tools:** Ruff for linting and formatting, pytest, and one maintained type checker, all
   targeting the floor. Strict typing for new or substantially rewritten code; existing untyped
   modules listed as explicit exemptions.
-- **When a project conflicts with this baseline** (older runtime, stale dependencies, another
-  package manager or quality tools, legacy build), name the conflict and a concrete migration
-  path; never keep an obsolete foundation silently. A narrow task works in the existing toolchain
-  and forces no repository-wide migration.
+- **Existing projects.** For modernization, identify gaps against this baseline and plan
+  how to close them within project constraints. For narrow fixes, use the existing toolchain
+  and flag limitations that affect the work.
 
-## Workflow
+## Refactoring and replacement
 
-1. **Establish the objective and size the response.** A narrow repair gets a focused change, a
-   regression test, and focused verification.
-2. **Design before editing.** Name the problem and the intended improvement. Evaluate suitable
-   libraries at design time, not after a bespoke version becomes difficult. For existing code
-   choose focused refactoring, staged replacement, or a rewrite on the merits; a rewrite does not
-   require exhausting small patches first.
-3. **Establish what must hold.** Externally relied-upon contracts and important invariants come
-   from documentation, callers, tests, and observed behavior. Separate required behavior from
-   implementation accident and confirmed defects. Before substantial replacement, cover
-   consequential unprotected behavior with characterization or regression tests.
-4. **Implement completely.** Integrate each chosen library into one coherent design and remove the
-   custom machinery it supersedes. Update callers, imports, configuration, dependencies,
-   documentation, and tests; delete dead paths. Keep a transitional adapter only for a real
-   compatibility need, with a stated removal condition. Preserve required behavior unless changing
-   it is authorized; state intentional changes to interfaces, data formats, errors, or operational
-   behavior and supply the migration.
-5. **Verify in proportion to risk, then report.**
+- Trace required behavior through callers, documentation, tests, and actual use. Distinguish
+  contracts from accidents and defects. Before substantial replacement, cover important
+  untested behavior at its public boundary.
+- Refactor locally when the problem is local. When the structure itself causes the
+  problem, redesign or rewrite the affected modules if the benefit justifies migration.
+  Stage replacement when callers must move separately. Preserve required behavior
+  unless changes are authorized. Provide a migration for changed contracts.
+- Integrate the replacement across callers, imports, dependencies, configuration, tests,
+  and documentation. Remove superseded code. Keep transitional adapters only for a real
+  compatibility need and state when to remove them.
 
 ## Verification and completion
 
-- Run focused tests while developing, plus lint, format, and type checks on what changed. Add
-  integration, property-based, concurrency, packaging, or performance checks when each answers a
-  named risk.
+- Prefer a regression test that fails before the fix and passes afterward. If reproduction
+  is unsafe or unreliable, verify the mechanism and explain the gap.
+- Run focused tests and check lint, formatting, and types on changed code. Add specialized
+  checks for specific risks.
 - Keep behavioral coverage when internals move: re-express tests coupled to obsolete internals so
   they still protect the behavior. Never weaken an assertion or delete a failing test to make a
   change pass.
@@ -112,6 +99,6 @@ Load only what the task triggers.
 
 | When | Read |
 |---|---|
-| Choosing structure, data models, libraries, concurrency, or failure behavior; any service or operator automation | [Design and dependencies](references/design.md) |
-| Restructuring, replacing, or rewriting existing code; migrating callers or persisted data | [Refactoring and migration](references/refactoring.md) |
-| Changing project setup, packaging, CI, or tool configuration; upgrading dependencies; checking compatibility, packaging, concurrency, or streaming risks | [Tooling and verification](references/tooling.md) |
+| Module design, data models, library selection, concurrency, failure handling, operator actions | [Design and dependencies](references/design.md) |
+| Restructuring, replacement, caller or data migration | [Refactoring and migration](references/refactoring.md) |
+| Project setup, packaging, tooling, CI, dependency upgrades, compatibility, concurrency or streaming checks | [Tooling and verification](references/tooling.md) |

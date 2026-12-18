@@ -26,6 +26,15 @@ Git history. Unfinished work belongs in [`docs/fleet-roadmap.md`](docs/fleet-roa
 
 ### Changed
 
+- `database-reliability` groups guidance by diagnosis, migration, and restore drills.
+  `resilience-analysis` traces failures through user recovery, and `toil-reduction`
+  accounts for ongoing maintenance when estimating savings.
+- `python-craft`, `go-craft`, and `api-craft` guide library selection and refactoring
+  around Python module responsibilities, Go package boundaries, and API consumer workflows.
+- `api-craft` separates idempotency key lookup from request comparison, follows each
+  webhook provider's verification rules, and clarifies which FastAPI tests run startup.
+  `go-craft` now covers Go HTTP service details and checks whether independently shipped
+  modules build outside their workspace.
 - `stack-profile` follows the target project's requirements and uses optional team notes
   for context. Java work and CI identity follow the project. Incident guidance traces
   each signal to its actual destination.

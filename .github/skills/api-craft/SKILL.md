@@ -11,21 +11,24 @@ argument-hint: "[the HTTP API or integration to build or change]"
 
 # API craft
 
-Match the service's consumer, error, pagination, version, and identity contracts. Client-only
-integrations keep their CLI, worker, or library entrypoint without adding an HTTP server. Follow
-the repository's manifests and lockfiles for runtime and datastore choices, and verify latest
-compatible stable releases against official docs for new APIs or upgrades.
+Model resources around consumer needs. Keep storage details private. Walk a common workflow
+from discovery to completion. Remove unnecessary calls, align conventions, and clarify what
+each response guarantees. If clients coordinate calls to enforce one rule, consider a single
+server operation. Keep client-only integrations in their existing entrypoint.
+
+Redesign endpoint boundaries or replace duplicated integration code when the benefits
+justify migration. Consider framework features, maintained SDKs, and generated clients.
+Preserve validation, deadlines, and retry guarantees. Follow project manifests and lockfiles.
+Verify compatible releases against official docs for new APIs and upgrades.
 
 ## HTTP API & OpenAPI contracts
 
-- **Breaking changes & versioning:** Keep bounded edits out of unrelated contract migrations. When
-  consumers cannot migrate together, use expand → migrate → contract and verify client retirement
-  evidence (`Sunset` alone is insufficient).
-- **OpenAPI single source:** Edit handlers/models or the owning spec, never generated copies; regenerate
-  committed schemas in CI and fail on drift (`oasdiff` / Schemathesis where used). Check operation ID
-  uniqueness (`generate_unique_id_function`), generic page model names, `separate_input_output_schemas`,
-  Pydantic v2 nullable-without-default fields, and OpenAPI 3.2 `itemSchema` (FastAPI streaming routes
-  emit `itemSchema` inside 3.1.0 docs — verify client generators do not degrade stream events to `unknown`).
+- **Evolution.** Preserve consumer, error, pagination, version, and identity contracts unless
+  changes are authorized. When consumers cannot migrate together, expand → migrate → contract.
+  Verify client retirement before removal. A `Sunset` header alone is insufficient.
+- **OpenAPI.** Edit the owning spec or handlers and models. Regenerate committed schemas
+  in CI and fail on drift. Run existing contract checks. Verify unique operation IDs and
+  generated clients' handling of required fields, nullability, and streamed item types.
 - **Response & boundary hygiene:** Exclude internal fields and exception traces from responses; carry
   correlation/trace IDs (trusting inbound IDs only per ingress policy); bound collections and enforce
   deterministic cursor tie-breakers. Desktop-only tools bind loopback and reject untrusted `Host` headers.
@@ -36,10 +39,12 @@ compatible stable releases against official docs for new APIs or upgrades.
 
 ## Idempotent writes & concurrency
 
-- Choose native idempotence, client-chosen IDs, preconditions (`If-Match`), or scoped `Idempotency-Key`
-  replay (scoped by authenticated caller/tenant, operation, normalized payload fingerprint, target, and
-  API version). Reject payload conflicts (`422`), bound in-flight `409` waits, never store secrets/cookies
-  in replay records, and retain business uniqueness past key expiry.
+- Choose native idempotence, client-chosen IDs, preconditions (`If-Match`), or keyed replay.
+- **Keyed replay.** Look up `Idempotency-Key` within the documented caller, tenant, and
+  operation scope. Compare the stored and incoming normalized request fingerprints before
+  replay. Reject mismatches. Account for target and API version in the scope or fingerprint.
+  Follow the API's conflict contract and bound waits for in-flight requests. Keep secrets
+  and cookies out of replay records. Enforce business uniqueness beyond key expiry.
 - **Atomic local commits:** Claim the unique key and commit mutation + receipt together under DB isolation
   (in-process locks and check-then-insert fail across instances). Protect read-modify-write separately
   against stale writers, and test both sides of commit as well as crash/restart recovery.
@@ -49,9 +54,10 @@ compatible stable releases against official docs for new APIs or upgrades.
 
 ## Webhooks & durable background work
 
-- **Webhook receivers:** Verify raw-body signatures and signed timestamps before accepting work;
-  deduplicate authenticated deliveries by provider event ID in persistent storage (test invalid/tampered
-  signatures, stale timestamps, and duplicate redelivery).
+- **Webhooks.** Verify the signature over the exact content the provider signs. Enforce its
+  freshness and replay rules before acceptance. Deduplicate authenticated deliveries in
+  persistent storage by source and stable event or delivery ID. Test invalid signatures,
+  tampering, redelivery and, where required, missing or stale signed timestamps.
 - **Accepted background work:** Persist pending work atomically with the state creating the obligation
   and resume it on startup/runtime (never `BackgroundTasks` or in-memory threads). Use transactional
   queues or an outbox (marking sent only after durable broker acceptance).
@@ -72,7 +78,7 @@ compatible stable releases against official docs for new APIs or upgrades.
   calls, honor `Retry-After` (seconds or HTTP date) within the remaining budget, release responses before
   sleeping, and bound concurrency/backpressure per upstream.
 
-## Framework & datastore reference
+## Implementation guidance
 
-For FastAPI/SQLAlchemy and Go `net/http`/DB implementation traps, read
-[FastAPI and Go HTTP services](./references/fastapi.md).
+For FastAPI services, read [FastAPI and SQLAlchemy](./references/fastapi.md).
+For Go servers, see “Go HTTP services” in `go-craft`.

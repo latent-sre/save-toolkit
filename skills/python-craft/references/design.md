@@ -2,13 +2,12 @@
 
 ## Choosing a library
 
-Prefer a maintained library to homegrown validation, configuration, HTTP, retries, persistence,
-CLI parsing, serialization, and data processing. Assess in proportion to the commitment: fit,
-maintenance, support for the Python floor and deployment platforms, typing, license.
+Look for maintained libraries before writing custom validation, configuration, HTTP,
+retry, persistence, or CLI code. Weigh the complexity removed against integration and
+upkeep. Check behavior, typing, license, Python versions, and deployment support.
 
-- One library per role: use the project's existing HTTP client, validator, or CLI framework or
-  replace it; two coexist only mid-migration.
-- Wrap a library only where the wrapper owns domain vocabulary, a policy, or a substitution seam.
+- Consolidate overlapping dependencies unless each provides a capability worth maintaining.
+- Wrap a library to express domain policy or isolate callers from implementation changes.
 
 ## Technique selection
 
@@ -29,9 +28,10 @@ maintenance, support for the Python floor and deployment platforms, typing, lice
 Add it for a real need: threads for blocking libraries, `asyncio` with `TaskGroup` for I/O
 fan-out, processes or a native library for CPU-bound work. Make explicit:
 
-- **Bound:** a semaphore, pool size, or bounded queue. `TaskGroup` and `gather` limit nothing.
+- **Capacity.** Bound active and waiting work. A semaphore inside each task still lets tasks
+  accumulate. Limit admission before spawning or use fixed workers and a bounded queue.
 - **Deadline:** one for the whole operation (`asyncio.timeout`), a timeout on every network call.
-- **Cancellation:** clean up, then re-raise.
+- **Cancellation.** Clean up, then re-raise. Test cancellation while waiting and during work.
 - **Failure:** `TaskGroup` cancels siblings and raises `ExceptionGroup`, which `except ValueError`
   misses; use `except*`. No unowned tasks, no blocked event loop.
 

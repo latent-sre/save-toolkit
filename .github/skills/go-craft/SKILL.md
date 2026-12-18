@@ -11,22 +11,26 @@ argument-hint: "[Go code, package, or task]"
 
 # Go craft
 
-Follow the repository's `go.mod`, CI, and deployment manifests for toolchain choices, and load `api-craft` for HTTP boundaries. Keep language changes within the requested task; preserve caller-visible
-behavior unless its change is intentional.
+Group related behavior in packages. Export only what callers need. Prefer concrete types
+and straightforward control flow. Define narrow interfaces in consuming packages when
+substitution helps. Remove unnecessary layers and concurrency.
+
+Compare the standard library, maintained modules, and existing code for correctness, clarity,
+performance, and upkeep. Replace implementations or reorganize packages when the benefits
+justify migration. Preserve caller contracts unless changes are authorized. Use `api-craft`
+for HTTP contracts.
 
 ## Establish the version boundary
 
-- Inspect `go.mod`, an active `go.work`, build tags, CI and deployment targets. The `go` directive
-  sets the module's minimum Go version and language semantics; `toolchain` suggests a preferred
-  toolchain, not a new compatibility floor. File build constraints can raise the language version for that file, or lower it to no less than go1.21.
-- For new modules and scoped upgrades, verify the latest compatible stable Go and dependency
-  releases against official docs and upstream evidence. Explain constraints that require older
-  versions. Review changes to `go` and dependencies after module commands; a dependency upgrade
-  can raise the minimum version. Preserve required `GOOS`, `GOARCH`, and cgo support.
-- For modernization on Go 1.26+, preview `go fix -diff` on the affected packages. Apply only the
-  intended transformations and inspect affected callers; do not combine an unrelated module-wide
-  rewrite with a defect fix. The modernizers respect effective file versions, but a successful
-  build with a newer compiler alone does not establish support for the oldest promised toolchain.
+- Follow `go.mod`, active `go.work`, build tags, CI, and deployment targets. The `go` directive
+  sets the module's minimum Go version and language semantics. `toolchain` suggests a preferred
+  compiler. File constraints can raise the language version or lower it as far as Go 1.21.
+- For new modules and upgrades, verify the latest compatible Go and dependency releases
+  against official sources. Explain constraints requiring older versions. Check whether
+  dependency changes raise the minimum Go version. Preserve required `GOOS`, `GOARCH`,
+  and cgo support.
+- For modernization on Go 1.26+, preview `go fix -diff` on affected packages. Apply only
+  in-scope transformations and inspect callers.
 
 ## Preserve Go contracts
 
@@ -44,14 +48,29 @@ behavior unless its change is intentional.
 
 ## Own concurrent work
 
-- Give each goroutine an owner, a termination path and a completion signal. Cancellation requests
-  a stop; it does not join goroutines. Unblock canceled work, then join it before releasing resources
-  it still uses. Test cancellation while admission is full and while work is in flight.
+- Introduce concurrency for a concrete need. Give each goroutine an owner, termination path,
+  and completion signal. Cancellation alone cannot confirm completion. Unblock and join
+  canceled goroutines before releasing their resources. Test cancellation while waiting
+  for capacity and during execution.
 - Bound admission before spawning; a semaphore inside one goroutine per item still permits
   unbounded waiting goroutines. If using `errgroup`, `SetLimit` makes `Go` block for capacity
   without observing cancellation. Use cancellation-aware admission when the caller must stop
   promptly. The `WithContext` context is canceled when `Wait` returns, even on success; use the
   parent or a separately owned context for subsequent work.
+
+## Go HTTP services
+
+- **Timeouts and shutdown.** Bound header reads, body reads, response writes, and idle
+  connections according to the workload. Account for long uploads and streaming responses
+  when choosing server-wide or per-request deadlines. Verify timing-sensitive behavior
+  against a real listener. Use `signal.NotifyContext` with deadline-bounded `srv.Shutdown`.
+- **Middleware and CSRF.** Keep the router unless replacing it solves a concrete problem.
+  Check authentication, authorization, and browser protections across the full handler chain,
+  including routes outside framework middleware. `http.CrossOriginProtection` requires Go 1.25+.
+- **Databases.** With PostgreSQL `pgx`/`pgxpool`, propagate request cancellation and bound
+  pool size. For SQL Server, `github.com/microsoft/go-mssqldb` works without ODBC. Configure
+  TLS encryption and certificate verification explicitly. Bound `database/sql` open and idle
+  connections and connection lifetime. `sqlc` supports PostgreSQL and lacks SQL Server support.
 
 ## Verify the changed behavior
 
@@ -59,6 +78,9 @@ behavior unless its change is intentional.
   minimum Go version, test with that toolchain and automatic toolchain switching disabled;
   check required build tags and platform variants. Use `go test -race` for changed shared state
   on a supported target; it checks executed paths, not every possible schedule.
+- When dependency or workspace changes could affect a module that ships independently,
+  build or test it from its module directory with `GOWORK=off`. Verify workspace-only
+  modules in their supported workspace.
 - On Go 1.25+, use `testing/synctest.Test` for suitable time/concurrency tests instead of sleeps
   that guess when a goroutine has progressed. `synctest.Wait` means other bubble goroutines are
   durably blocked, not finished. Keep real network I/O out of fake-time assumptions; test that
