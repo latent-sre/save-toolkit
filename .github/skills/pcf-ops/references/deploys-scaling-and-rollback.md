@@ -1,15 +1,16 @@
 # Deploys, scaling, and rollback
 
 Human release owners execute all state-changing PCF actions with approval under `production-change-gate`
-(or ITO TLC approval for covered actions under the incident fast path). Confirm foundation/CLI/CAPI
-behavior on non-production targets before treating assumptions as `[verified]`.
+(or incident commander / authorized change approver approval for covered actions under the incident
+fast path). Confirm foundation/CLI/CAPI behavior on non-production targets before treating
+assumptions as `[verified]`.
 
 ## State-changing command effects (cf CLI v8 / CAPI V3)
 
 | Command / action | Serving impact | New artifact |
 |---|---|---|
 | `cf scale <app> [--process <type>] -i <n>` | Adds/removes instances without restarting survivors; unbinds App Autoscaler | No |
-| `cf scale <app> -m/-k/-l` (any `--process`) | **Stops the whole app**, then starts it (full startup outage) | No |
+| `cf scale <app> -m/-k/-l [-f]` (any `--process`) | **Stops the whole app**, then starts it (full startup outage); prompts interactively without `-f` (`-l` needs cf CLI v8.4+ / CAPI v3.112+) | No |
 | Apps Manager **Scale** (memory, disk, log rate) | Applies at next start (treat as whole-app outage unless confirmed otherwise); unbinds App Autoscaler | No |
 | `cf restart <app>` / `cf restage <app>` | Stops every instance, then starts them (whole-app outage) | `restage` always; `restart` if newest package is unstaged |
 | `cf restart` / `cf restage` with `--strategy rolling` | Replaces `web` `--max-in-flight` at a time (default 1; needs quota), then restarts all non-web processes at once | As above |
@@ -46,9 +47,12 @@ behavior on non-production targets before treating assumptions as `[verified]`.
 - **Rolling (`--strategy rolling`):** Replaces instances inside one app (`--max-in-flight N`, default 1)
   when overlapping old/new instances are safe.
 - **Canary (`--strategy canary --instance-steps 5,10,20`):** Experimental in CAPI. Requires cf CLI
-  v8.8.0+ and CAPI v3.173.0+ (`--instance-steps` needs CAPI v3.189.0+). Pauses between steps for
-  `cf continue-deployment` or `cf cancel-deployment`. Quota must cover `max_in_flight` temporary
-  instances plus one more while paused.
+  v8.8.0+ and CAPI v3.173.0+ (`--instance-steps` needs CAPI v3.189.0+). In cf CLI v8,
+  `--instance-steps` takes **percentage weights**, not raw instance counts. Pauses between steps
+  for `cf continue-deployment` or `cf cancel-deployment`. Because each canary instance created
+  after the first replaces a pre-deployment instance, size quota for the combined steady-state
+  population plus the extra paused canary instance and `max_in_flight` rollout overlap (confirm
+  exact peak headroom on non-prod for the target CAPI version).
 
 ## Rollback truth and limits
 
@@ -58,9 +62,11 @@ behavior on non-production targets before treating assumptions as `[verified]`.
   For HTTP routes, use the same domain, hostname, and path on `cf map-route` and `cf unmap-route`.
   Preserve `--path` for path-specific routes. Verify the intended app serves requests on that
   exact route before removing the other mapping.
-- **Revision rollback (`cf rollback <app> --version <n>` or Apps Manager **Revisions → Redeploy**):**
+- **Revision rollback (`cf rollback <app> --version <n> [-f]` or Apps Manager **Revisions → Redeploy**):**
   Deploys revision `<n>`'s droplet, env vars, start commands, and sidecars as a **new higher revision**
-  (`Rolled back to revision <n>`), reverting any env change made since `<n>`. It does **not** restore
+  (`Rolled back to revision <n>`), reverting any env change made since `<n>`. Prompts interactively
+  without `-f` and defaults to `--strategy rolling` (consuming `--max-in-flight` extra instance
+  quota, default 1, which can stall near space quota). It does **not** restore
   routes, service bindings, or instance scale, and works only while the droplet is retained (defaults:
   5 droplets vs. 100 CAPI revisions). Back out a bad rollback by rolling back to the prior revision or
   rolling forward.

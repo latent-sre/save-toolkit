@@ -8,8 +8,9 @@ Editing a property version prepares it; activation changes staging or production
 
 - **Staging** activations usually finish within **3 minutes** (smaller network, no end-user
   traffic). Resolve the staging edge hostname (the edge hostname with `-staging` before the final
-  `.net`, e.g. `<host>.edgekey-staging.net`) to an IP, then request the **public property
-  hostname** against that IP to preserve `Host`, SNI, and TLS verification:
+  `.net`, e.g. `<host>.edgekey-staging.net`) to an IP, then have the human verify the **public
+  property hostname** against that IP to preserve `Host`, SNI, and TLS verification (raw `curl` is
+  human-run and blocked under `readonly-guard.py`):
   `curl --resolve '<public-host>:443:<staging-ip>' 'https://<public-host>/<safe-path>' -D - -o /dev/null`.
   Verify `X-Akamai-Staging` in the response (`ESSL` for Enhanced TLS, `EdgeSuite` for Standard
   TLS); requesting the edge hostname directly tests the wrong host.

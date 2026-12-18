@@ -67,13 +67,16 @@ unknown, use `stack-profile` to trace the route before naming an index. Key fiel
 - Low-latency delivery (~5m) is less complete than log-completeness delivery (~60m); absent early
   lines or upload failures do not prove absent traffic.
 
-### DataStream 2 SPL — 5xx and cache-miss share with classification coverage
+### DataStream 2 SPL example — 5xx, client aborts, and cache-miss share
 
-With midgress enabled, filter `isMidgress=0` (client-to-edge) to exclude `1` (internal edge-to-edge);
-omit that predicate only for a verified client-only stream without the field. A literal
-`statusCode=0` counts as a known non-5xx request. Report `pct_5xx` or `pct_not_in_cache` only when
-its field covers every client request in that bucket (`status_known=requests`, `cache_known=requests`);
-add `country` or `serverCountry` to `by` for regional splits:
+For Splunk destinations (for other DataStream 2 destinations, use that backend's query language via
+`obs-analysis`): with midgress enabled, filter `isMidgress=0` (client-to-edge) to exclude `1`
+(internal edge-to-edge); omit that predicate only for a verified client-only stream without the
+field. A literal `statusCode=0` counts as a known non-5xx request, so emit `client_aborts`
+separately so client timeout disconnects are not hidden inside a low `pct_5xx`. Report `pct_5xx` or
+`pct_not_in_cache` only when its field covers every client request in that bucket
+(`status_known=requests`, `cache_known=requests`); add `country` or `serverCountry` to `by` for
+regional splits:
 
 ```spl
 index=<datastream_index> sourcetype=<datastream_sourcetype> earliest=<start_epoch> latest=<end_epoch> isMidgress=0
@@ -81,6 +84,7 @@ index=<datastream_index> sourcetype=<datastream_sourcetype> earliest=<start_epoc
 | eval status=if(match(statusCode, "^(0|[1-5][0-9]{2})$"), tonumber(statusCode), null()),
        cache=if(match(cacheStatus, "^[01]$"), tonumber(cacheStatus), null())
 | stats count AS requests, count(status) AS status_known, count(cache) AS cache_known,
+        count(eval(status=0)) AS client_aborts,
         count(eval(status>=500)) AS errors_5xx, count(eval(cache=0)) AS not_in_cache by _time, reqHost
 | eval pct_status_known=round(100*status_known/requests, 2), pct_cache_known=round(100*cache_known/requests, 2),
        pct_5xx=if(status_known=requests, round(100*errors_5xx/requests, 2), null()),
@@ -105,5 +109,6 @@ Use **Traffic by Hostname** (not the discontinued Traffic report's filters). Rep
    not clear the WAF. For a blocked request's reference number,
    `GET /appsec/v1/error-translator/{errorReferenceCode}` covers the past **31 days** and returns
    failure categories including `WAF`.
-4. **SIEM Integration** delivers security events to Splunk: offset fetches resume from the last
-   pull, while time-based replay (`from`/`to`) is limited to the last **12 hours**.
+4. **SIEM Integration** delivers security events to the configured SIEM (for example, Splunk):
+   offset fetches resume from the last pull, while time-based replay (`from`/`to`) is limited to
+   the last **12 hours**.

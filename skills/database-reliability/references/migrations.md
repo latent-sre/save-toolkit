@@ -29,19 +29,37 @@ Flag unverified online or recovery assumptions before rollout.
 
 **PostgreSQL**
 
-- `lock_timeout` applies per acquisition. Use `SET LOCAL` inside the migration transaction.
-  Restore session settings after nontransactional steps.
-- Concurrent index builds and drops must run outside transaction blocks and cannot target
-  a partitioned parent. Verify matching partition indexes before building the parent index.
-  Check blockers and older snapshots. A failed unique build may still enforce uniqueness.
-  Limit cleanup to an eligible invalid index created by this attempt.
-- `NOT VALID` still enforces the constraint on new writes. Protect updates to legacy rows
-  during backfill. Commit the constraint addition separately from validation.
+- `lock_timeout` applies per acquisition. Use `SET LOCAL` inside the migration transaction, and
+  restore session settings after nontransactional steps. A waiting `ACCESS EXCLUSIVE` lock
+  (`ADD COLUMN`, `SET NOT NULL`, `ALTER COLUMN TYPE`) queues all subsequent reads and writes
+  behind it, so pair short `lock_timeout` with retry backoff. `ADD FOREIGN KEY` takes
+  `SHARE ROW EXCLUSIVE` on both parent and child tables, blocking writers on both.
+- Concurrent index builds and drops must run outside transaction blocks and cannot target a
+  partitioned parent directly. For partitioned tables, create an invalid metadata-only parent
+  index (`CREATE INDEX ... ON ONLY parent (...)`), build partition indexes with
+  `CREATE INDEX CONCURRENTLY`, then attach each with `ALTER INDEX parent_idx ATTACH PARTITION
+  part_idx` (a non-concurrent `CREATE INDEX ON parent` without `ONLY` takes `SHARE` locks and
+  blocks writes on any unmatched partition).
+- `CREATE INDEX CONCURRENTLY` waits for conflicting writes and database-wide older snapshots
+  (`backend_xmin` / `xact_start`); do not apply a short seconds-scale `lock_timeout` that aborts
+  those waits and leaves an `INVALID` index. A failed unique build may still enforce uniqueness.
+  Clean up only an eligible invalid index created by this attempt using `DROP INDEX CONCURRENTLY`
+  (plain `DROP INDEX` takes `ACCESS EXCLUSIVE`).
+- `NOT VALID` still enforces the constraint on new writes, so an update to an unrelated column on
+  a legacy row containing `NULL` fails until backfilled; either backfill first or have update
+  paths repair legacy rows. Commit constraint addition separately from `VALIDATE CONSTRAINT`. On
+  PostgreSQL 12–17, `SET NOT NULL` does not accept `NOT VALID` (add `CHECK (col IS NOT NULL) NOT
+  VALID`, validate, then `SET NOT NULL`); PostgreSQL 18+ supports `NOT NULL ... NOT VALID` directly.
 
 **SQL Server**
 
-- Verify online eligibility for the operation, edition, types, and maximum row size. Check
-  whether the default permits a metadata-only change. Budget for boundary locks, simultaneous
-  original and replacement columns, and log growth.
-- Confirm wait options for the specific command. Bound waits without killing blockers.
-  Confirm transaction cleanup after timeout.
+- Verify online eligibility for the operation, edition, data types, and maximum possible row size
+  (exceeding 8,060 bytes, LOB/CLR types, or non-runtime-constant defaults such as `NEWID()`
+  silently fall back to an offline size-of-data rewrite). Budget for boundary locks, simultaneous
+  original and replacement columns (~2× table space for online `ALTER COLUMN`), and log growth.
+- Confirm wait options per command: `WAIT_AT_LOW_PRIORITY` (with `MAX_DURATION >= 1 MINUTES` and
+  `ABORT_AFTER_WAIT = SELF`, never `BLOCKERS`) works for online index rebuild/create on supported
+  versions but is rejected by online `ALTER COLUMN`, which must fall back to `SET LOCK_TIMEOUT`
+  (risking `Sch-M` lock-queue blocking). Error 1222 (`LOCK_TIMEOUT`) does **not** roll back an
+  open explicit transaction even with `SET XACT_ABORT ON` (`@@TRANCOUNT` stays `> 0`), so verify
+  explicit `ROLLBACK` cleanup after any timeout.
