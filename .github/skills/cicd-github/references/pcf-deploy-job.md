@@ -21,9 +21,13 @@ infrastructure, runtime or identity recommendations.
 - A deployment-branch rule on that environment limiting deploys to the reviewed branch or tags,
   verified in the repository settings. GitHub's default is no restriction, so without the rule and
   the job's `if:` guard a pull-request run can deploy unmerged code with production credentials.
-- A trusted `build` job that uploads `app-build` with `app.zip` and a reviewed single-app
-  `manifest.yml`, and exposes their SHA-256 digests as `app_sha256` and `manifest_sha256` outputs.
-  The manifest must be self-contained, without credentials or a Docker-image deployment path.
+- A trusted `build` job (followed by lower-environment verification of that exact artifact) that
+  uploads `app-build` with `app.zip` and a reviewed single-app `manifest.yml`, and exposes their
+  SHA-256 digests as `app_sha256` and `manifest_sha256` outputs. Production promotes those exact
+  tested bytes behind the `production` environment's required reviewers (if using a separate
+  `workflow_dispatch` deploy workflow instead, download and verify an immutable, attested release
+  artifact by pinned tag/digest rather than rebuilding a moving branch). The manifest must be
+  self-contained, without credentials or a Docker-image deployment path.
 - Shell tracing off. `cf auth` with no arguments reads `CF_USERNAME` and `CF_PASSWORD` from the
   environment; never put them in argv.
 - Health checks, rollback commands, and the release-readiness and exact human approval evidence
@@ -36,12 +40,12 @@ The general skill does not impose the PCF example's identity choices on other wo
 
 ```yaml
 deploy-prod:
-  needs: build
-  if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'  # a human starts each deploy, from main only
+  needs: [build, verify-nonprod]  # promote the exact tested build artifact; production environment reviewers gate execution
+  if: github.event_name == 'push' && github.ref == 'refs/heads/main'
   runs-on: { group: <approved-pcf-runner-group>, labels: [self-hosted, pcf] }  # the group limits who may run it; labels select within it
   timeout-minutes: 20
   environment: production
-  concurrency: { group: deploy-prod, cancel-in-progress: false }
+  concurrency: { group: deploy-prod-<app>, cancel-in-progress: false }
   permissions: { contents: read }
   env:
     RELEASE_DIR: ${{ github.workspace }}/.pcf-release-${{ github.run_id }}-${{ github.run_attempt }}
@@ -68,15 +72,16 @@ deploy-prod:
             with open(sys.argv[1], encoding="utf-8") as stream:
                 manifest = yaml.safe_load(stream)
             apps = manifest["applications"]
-            if (type(apps) is not list or len(apps) != 1 or not os.environ["APP_NAME"]
-                    or apps[0]["name"] != os.environ["APP_NAME"]):
-                raise ValueError("inconsistent application identity")
+            if (type(apps) is not list or len(apps) != 1 or not isinstance(apps[0], dict)
+                    or not os.environ["APP_NAME"] or apps[0]["name"] != os.environ["APP_NAME"]
+                    or "docker" in apps[0]):
+                raise ValueError("invalid or disallowed application manifest")
         except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
-            raise SystemExit("Manifest must contain exactly one application named APP_NAME")
+            raise SystemExit("Manifest must contain exactly one non-Docker application named APP_NAME")
         PY
         v="$(cf version)"; echo "$v"; [[ "$v" == *" version 8."* ]]
-    - name: Deploy
-      id: deploy
+    - name: Discover current revision
+      id: discover
       shell: bash
       env:
         CF_API: ${{ secrets.CF_API }}
@@ -88,7 +93,7 @@ deploy-prod:
         set -euo pipefail
         umask 077
         export CF_HOME
-        CF_HOME="$(mktemp -d "${RUNNER_TEMP%/}/cf-deploy.XXXXXX")"
+        CF_HOME="$(mktemp -d "${RUNNER_TEMP%/}/cf-discover.XXXXXX")"
         trap 'rm -rf -- "$CF_HOME"' EXIT
         trap 'exit 130' INT
         trap 'exit 143' TERM
@@ -131,6 +136,26 @@ deploy-prod:
           echo "Prior deployed revision: $previous_revision"
         fi
         printf 'first_deploy=%s\nprevious_revision=%s\n' "$first_deploy" "$previous_revision" >> "$GITHUB_OUTPUT"
+    - name: Deploy
+      id: deploy
+      shell: bash
+      env:
+        CF_API: ${{ secrets.CF_API }}
+        CF_USERNAME: ${{ secrets.CF_USERNAME }}
+        CF_PASSWORD: ${{ secrets.CF_PASSWORD }}
+        CF_ORG: ${{ vars.CF_ORG }}
+        CF_SPACE: ${{ vars.CF_SPACE }}
+      run: |
+        set -euo pipefail
+        umask 077
+        export CF_HOME
+        CF_HOME="$(mktemp -d "${RUNNER_TEMP%/}/cf-deploy.XXXXXX")"
+        trap 'rm -rf -- "$CF_HOME"' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        cf api "$CF_API"
+        cf auth
+        cf target -o "$CF_ORG" -s "$CF_SPACE"
         cf push "$APP_NAME" -f "$RELEASE_DIR/manifest.yml" -p "$RELEASE_DIR/app.zip" --strategy rolling
         cf app "$APP_NAME"
     - name: Verify health
@@ -145,15 +170,16 @@ deploy-prod:
       if: ${{ (failure() || cancelled()) && steps.deploy.outcome != 'skipped' }}
       shell: bash
       env:
-        FIRST_DEPLOY: ${{ steps.deploy.outputs.first_deploy }}
-        PREVIOUS_REVISION: ${{ steps.deploy.outputs.previous_revision }}
+        FIRST_DEPLOY: ${{ steps.discover.outputs.first_deploy }}
+        PREVIOUS_REVISION: ${{ steps.discover.outputs.previous_revision }}
       run: |
         echo "::error::Deploy or health check did not succeed. The release owner chooses the recovery:"
+        echo "Check live state first: cf app \"$APP_NAME\""
         if [[ "$FIRST_DEPLOY" == true ]]; then
           echo "First deploy: no previous revision exists; inspect the app and use the approved first-deploy recovery plan."
         elif [[ "$FIRST_DEPLOY" == false && "$PREVIOUS_REVISION" =~ ^[1-9][0-9]*$ ]]; then
-          echo "rollout still running: cf cancel-deployment $APP_NAME"
-          echo "rollout finished: cf rollback $APP_NAME --version $PREVIOUS_REVISION"
+          echo "rollout still running: cf cancel-deployment \"$APP_NAME\""
+          echo "rollout finished: cf rollback \"$APP_NAME\" --version $PREVIOUS_REVISION"
         else
           echo "Discovery incomplete or outputs unavailable: inspect the job and app state before choosing recovery."
         fi
