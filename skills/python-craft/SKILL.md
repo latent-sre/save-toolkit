@@ -12,7 +12,8 @@ argument-hint: "[Python code, file, or task]"
 
 # Python craft
 
-Explanation, design, and review requests end at that output.
+Explanation, design, and review requests end at that output. Compose with `api-craft` for HTTP
+APIs and `database-reliability` for schema migrations, query plans, and pool tuning.
 
 ## Design and modernization
 
