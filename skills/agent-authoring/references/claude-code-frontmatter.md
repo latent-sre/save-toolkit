@@ -1,7 +1,8 @@
 # Authoring for Claude Code
 
-Put project agents in `.claude/agents/` and personal agents in `~/.claude/agents/`. Describe
-the assignment in frontmatter and put instructions in the body.
+Put project agents in `.claude/agents/`, personal agents in `~/.claude/agents/`, and plugin
+agents in `<plugin-root>/agents/`. Describe the assignment in frontmatter and put instructions
+in the body.
 
 ```yaml
 ---
@@ -14,7 +15,13 @@ tools: Read, Grep, Glob
 An ordinary delegate inherits a filtered tool pool when `tools` is omitted. It cannot use
 `AskUserQuestion` even when listed, so return questions to the parent. A main-thread
 `claude --agent` coordinator can restrict children with `Agent(worker)`. Delegates ignore
-the parenthesized names. [Subagent capabilities](https://code.claude.com/docs/en/sub-agents#control-subagent-capabilities)
+the parenthesized names, so `Agent(worker)` allowlists on agents invoked as subagents are
+cooperative only rather than host-enforced. [Subagent capabilities](https://code.claude.com/docs/en/sub-agents#control-subagent-capabilities)
+
+Distinguish tool availability from permission to use a tool. Verify that command restrictions
+are enforced at the intended agent depth. In skills, `allowed-tools` preapproves tool use and
+`disallowed-tools` denies specified tools while active.
+[Skill permissions](https://code.claude.com/docs/en/skills#pre-approve-tools-for-a-skill)
 
 Claude ignores `hooks`, `mcpServers`, `permissionMode`, and `initialPrompt` in plugin agents.
 Use `hooks/hooks.json` and `.mcp.json` for plugin-wide setup, or a project or personal agent

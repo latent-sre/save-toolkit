@@ -1,58 +1,46 @@
-# Stack, design tokens, and API integration
+# Stack, design and integration
 
-## React toolchain (greenfield default)
+## Choose or improve the stack
 
-- **Core:** React 19.3, Vite 8 (`npm create vite@latest -- --template react-ts`), npm with committed
-  lockfile (preserve pnpm where used), Active LTS Node, Tailwind v4 (`@tailwindcss/vite`).
-- **TypeScript 7:** Typecheck with `tsc -b` (root `tsconfig.json` uses project references and `files: []`).
-  Mirror `@/*` paths in `tsconfig.json`/`tsconfig.app.json` and Vite `resolve.alias` without `baseUrl` (removed in TS 7).
-- **Compiler, lint, tests:** React Compiler (`babel-plugin-react-compiler` via `@rolldown/plugin-babel`),
-  `oxlint` + `oxlint-tsgolint` (`oxlint --type-aware` for `no-floating-promises` / `no-misused-promises`),
-  Prettier, Vitest 5, Testing Library, MSW 3 (`msw/http`, `onUnhandledFrame`; `msw/sse` is browser-only —
-  use `ReadableStream` in Node/jsdom), and `axe-core` (disable `color-contrast` in jsdom; check in browser).
+Use the project's manifests and lockfiles. For a new app, compare supported frameworks and
+component kits against the workflow, accessibility, team experience, licensing and maintenance.
+For refactors, prefer a maintained library when it removes more complexity than it introduces.
+Respect dependency approvals. Avoid replacing the stack for a local fix.
 
-## Vue toolchain
+For example, if multiple views implement retries and caching differently, compare a shared
+client or server-state library with repairing each copy. Check cancellation, request deduplication,
+staleness and bundle cost before choosing.
 
-Use `npm create vue@latest` when the caller or neighboring apps use Vue. Keep TypeScript 6.0.x +
-`vue-tsc` 3.3 until `vue-tsc` and `typescript-eslint` support TS 7. Default kit: `shadcn-vue`, Reka UI,
-Tailwind v4, `motion-v`, `@lucide/vue`, VueUse (Nuxt UI or Vuetify as full alternatives; PrimeVue 5
-requires owner licence approval). Use `@tanstack/vue-query`, Vue Router, Pinia (distant shared state only),
-`@tanstack/vue-table` v9 (`tableFeatures` + `useTable`), `onErrorCaptured` error panels, and strict
-sanitization / protocol allowlists on `v-html` and bound URLs.
+Verify compatibility across the runtime, framework, compiler, plugins, lint rules, tests and
+generated clients before an upgrade. Check the actual project references and path aliases in
+both TypeScript and the bundler. For Vue, include template checking. Isolate incompatible
+code generation tooling when that avoids blocking an otherwise supported upgrade.
 
-## Component kits, mixing, and OKLCH tokens
+## Make the interface coherent
 
-Approved React kits: **shadcn/ui** (default; Base UI, Radix `-b radix`, or React Aria `-b aria`),
-Radix UI, Base UI (`isolation: isolate` on app root), HeroUI v3, Mantine 9 (`styles.layer.css`),
-Material UI 9 (`StyledEngineProvider enableCssLayer`), daisyUI 5 (prefix `d-` when mixing), Magic UI,
-Animate UI, Aceternity UI, React Bits, and Motion (`motion/react` with `LazyMotion`).
+- Give each interaction one owner. Avoid competing focus traps, portals and keyboard handlers.
+  Verify CSS layer order when mixing kits.
+- Derive semantic tokens for text, surfaces, borders, focus, density and motion. Separate brand,
+  chart and status colors. Use consistent units, timezone labels and aligned numeric columns.
+  Preserve precision in formatted identifiers and measurements.
+- Render API and log values as text. Sanitize required rich content and allow only approved
+  link schemes such as `https:`, `http:` and `mailto:`. Mask personal data and keep it
+  out of URLs, titles and telemetry.
 
-1. Declare CSS layers once before imports (`@layer theme, base, mantine, mui, components, utilities;`)
-   so `utilities` wins last; check third-party licences before adding paid/custom kits.
-2. Keep one owner per interaction primitive (dialogs/modals, tooltips, toasts, icons, dates) to avoid
-   competing focus traps and portals.
-3. Derive light and dark tokens in OKLCH using `light-dark()` from brief knobs (`--brand-hue`,
-   `--surface-hue`, `--density`, `--font-ui`, `--font-code`) with fixed status hues (`ok`, `warn`,
-   `critical`, `info`, `unknown`) kept separate from brand and categorical chart colors.
+## Bind the UI to the API
 
-## Data, typed clients, and API integration
-
-- **Typed client:** Generate from OpenAPI (`openapi-typescript` + `openapi-fetch` or `@hey-api/openapi-ts`).
-  Isolate OpenAPI codegen in a separate TS 5 tooling package because TS 7 dropped the classic compiler
-  API. Verify generators handle OpenAPI 3.2 streaming `itemSchema` rather than typing streams as `unknown`.
-- **Server state, routing, tables, forms:** TanStack Query 5 (`queryOptions`; include path, filters,
-  sort, cursor, and user/tenant scope in keys; render `dataUpdatedAt` and stale banners), TanStack Router
-  + Zod 4 (or React Router + `nuqs`), TanStack Table 9 (`tableFeatures` + `useTable`, memoizing `features`,
-  `columns`, and empty arrays; `useReactTable`/`useVueTable` removed) + TanStack Virtual,
-  `react-hook-form` or TanStack Form + Zod 4, `date-fns 4` + `@date-fns/tz`.
-- **Errors & cursor pages:** With `openapi-fetch`, parse error bodies from `{ error, response }` (stream
-  already consumed); read `X-Request-ID` and map field errors (`errors[].loc` or FastAPI `detail[].loc`)
-  preserving user input. Pass `next_cursor` verbatim as `?cursor=` and deduplicate appended rows by ID.
-- **Idempotent writes:** Match the backend contract (native idempotence, `If-Match` → `412`, or
-  `Idempotency-Key` generated per user intent and reused on unchanged retries, waiting out `409` +
-  `Retry-After` up to `maxWaitMs`). Snapshot mutable/multipart bodies once before retrying.
-- **Live data & sessions:** Default to polling; use SSE (fetch-based `eventsource` for bearer auth,
-  never tokens in URLs) or WebSocket with one reconnect owner, capped jittered backoff, and
-  `requestAnimationFrame`-batched updates. Keep OIDC tokens server-side in `Secure`/`HttpOnly`/`SameSite`
-  cookies (or memory-only if JS must hold bearer tokens). On logout/identity switch, cancel in-flight
-  requests, close streams, clear/re-scope cache, and notify other tabs via `BroadcastChannel`.
+- Use the owning schema and existing client. Verify generated types for nullability,
+  pagination and streaming. Follow `api-craft` for contract changes. Preserve opaque cursors,
+  encode them for transport and deduplicate appended rows by stable identity.
+- Key server data by identity, tenant, resource, filters, ordering and page. Show freshness.
+  On logout or tenant change, cancel reads, close streams, isolate caches and prevent late
+  responses from restoring old data. Coordinate other tabs.
+- Keep validation errors near the field. Preserve edits and offer a safe next step with a
+  request ID when available. Keep stack traces and raw error payloads out of the interface.
+- After an uncertain write, reconcile state before retrying. Follow the API's replay and
+  precondition rules. Reuse an `Idempotency-Key` only for the same unchanged intent.
+  On `If-Match` failure, preserve edits while refreshing the current version. Honor
+  `Retry-After` within a bounded wait when the contract permits a retry.
+- Choose polling, server-sent events or WebSockets from freshness and load. Give reconnection
+  one owner, bound retries with jitter and recover missed events. Keep credentials out of URLs
+  and follow the project's session, cookie and CSRF protections.

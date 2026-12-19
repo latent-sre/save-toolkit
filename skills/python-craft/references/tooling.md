@@ -14,8 +14,9 @@
   `uv export --locked --no-default-groups` for another installer. `--no-dev` drops only the `dev`
   group.
 - Libraries test declared lower bounds in CI with
-  `uv run --isolated --resolution lowest-direct pytest`. It can rewrite `uv.lock`, even with
-  `--isolated` on older uv: restore the lock afterwards.
+  `uv run --isolated --resolution lowest-direct pytest`. Because `--isolated` isolates only the
+  virtual environment and `--resolution lowest-direct` re-locks `uv.lock`, run it in a dedicated CI
+  job or restore `uv.lock` before any `--locked` step.
 
 ## Tool configuration
 

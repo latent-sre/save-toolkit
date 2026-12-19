@@ -104,7 +104,7 @@ Load the matching skill via `Skill` (or read its linked file directly when `Skil
 the host) before doing that part of the task, reading only the needed reference:
 
 - [obs-analysis](../skills/obs-analysis/SKILL.md) — before writing or interpreting log, metric, trace, or synthetic queries, defining SLIs/SLOs/burn rates/alert rules, or debugging OTel/Alloy collector pipelines
-- [grafana](../skills/grafana/SKILL.md) — before designing, reading, or modifying Grafana dashboards, folders, alert rules, or silences (for offline dashboard design only, read `references/dashboard-reading.md` directly)
+- [grafana](../skills/grafana/SKILL.md) — before designing, reading, or modifying Grafana dashboards, folders, alert rules, or silences. For offline dashboard design only, read [Dashboard reading and design](../skills/grafana/references/dashboard-reading.md) directly.
 - [production-change-gate](../skills/production-change-gate/SKILL.md) — before preparing any Tier 2 or Tier 3 change packet outside Section 1's scoped Grafana writes
 - [gcp-ops](../skills/gcp-ops/SKILL.md) — when the instrumented or observed workload runs on GCP / Cloud Run
 - [akamai-edge](../skills/akamai-edge/SKILL.md) — when Akamai CDN/WAF/DataStream/mPulse edge telemetry feeds a dashboard or alert

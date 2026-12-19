@@ -1,82 +1,60 @@
 # Deploys, scaling, and rollback
 
-Human release owners execute all state-changing PCF actions with approval under `production-change-gate`
-(or ITO TLC approval for covered actions under the incident fast path). Confirm foundation/CLI/CAPI
-behavior on non-production targets before treating assumptions as `[verified]`.
+Prepare commands for the human release owner under `production-change-gate`. Use the incident
+fast path only for covered actions approved by the incident commander or authorized change
+approver. Cancellation requires the full gate. Verify version-sensitive behavior in nonproduction.
 
-## State-changing command effects (cf CLI v8 / CAPI V3)
+## Determine serving impact and whether staging occurs
 
-| Command / action | Serving impact | New artifact |
-|---|---|---|
-| `cf scale <app> [--process <type>] -i <n>` | Adds/removes instances without restarting survivors; unbinds App Autoscaler | No |
-| `cf scale <app> -m/-k/-l` (any `--process`) | **Stops the whole app**, then starts it (full startup outage) | No |
-| Apps Manager **Scale** (memory, disk, log rate) | Applies at next start (treat as whole-app outage unless confirmed otherwise); unbinds App Autoscaler | No |
-| `cf restart <app>` / `cf restage <app>` | Stops every instance, then starts them (whole-app outage) | `restage` always; `restart` if newest package is unstaged |
-| `cf restart` / `cf restage` with `--strategy rolling` | Replaces `web` `--max-in-flight` at a time (default 1; needs quota), then restarts all non-web processes at once | As above |
-| `cf restart-app-instance <app> <i> --process <type>` | Restarts one zero-based instance `<i>` (confirm console row index) | No |
-| Proposed no-downtime `web` resize (`POST /v3/deployments` with `options.memory_in_mb` / `disk_in_mb`) | Candidate to prove on target CAPI before proposing; verify droplet reuse, non-web impact, and quota | Unconfirmed until droplet reuse verified |
-| `cf push` (including `--strategy rolling -m/-k`) | Stages a new droplet (full release + production gates, never a simple resize) | Yes |
+| Proposed action | What changes |
+|---|---|
+| `cf scale <app> [--process <type>] -i <n>` | Changes instance count without restarting survivors or staging. Check downstream capacity and quota. |
+| `cf scale <app> -m/-k/-l [-f]` | Stops and starts the whole app, even with `--process`. No staging. Prompts without `-f`. Log rate (`-l`) needs CLI v8.4+ and CAPI v3.112+. |
+| `cf restart-app-instance <app> <i> --process <type>` | Restarts one instance. Confirm the zero-based index and remaining capacity. |
+| `cf restart <app>` | Reloads runtime settings. An unstaged latest package triggers staging and requires full release checks. Confirm package state first. |
+| `cf restage <app>` | Rebuilds the droplet for changes consumed during staging. Correct buildpack selection in the manifest or push configuration. |
+| `cf push` with a new package | Stages a droplet, even with rolling deployment or resize flags. Apply full release checks. |
 
-- **App Autoscaler:** Manual `cf scale` or Apps Manager **Scale** unbinds App Autoscaler and leaves the
-  app at the manual setting. Always check and schedule re-binding after an incident scale.
-- **Deployment lock:** While a deployment or rolling `cf rollback` is in progress or paused, scaling
-  or updating `web` fails with `Cannot scale/update this process while a deployment is in flight.`
+Ordinary restart and restage stop all instances. Rolling mode replaces web instances in batches,
+then restarts non-web processes together. Check worker interruption and quota for
+`--max-in-flight` extra instances (default one).
 
-## Restart vs. restage
+An active or paused deployment can block web scaling. Check its state first. Manual scaling can unbind
+App Autoscaler. Record the policy, verify the binding afterward and assign restoration if needed.
+Treat Apps Manager memory, disk and log-rate changes as outage risks at next start.
 
-- **`cf restart`:** Sufficient when only the running app reads the changed env var at process start.
-  Confirm the newest package is already staged — an unstaged package makes `cf restart` stage new
-  bytes and requires full release/production gates.
-- **`cf restage`:** Required when a buildpack consumes the variable during staging (`JBP_CONFIG_*`,
-  `BP_*`, `PIP_INDEX_URL`, build-time `NODE_ENV`).
-- **Buildpack selection.** If the selected buildpack changed, restore the intended selection in
-  the manifest or approved `cf push -b` configuration. Changing a staging variable with
-  `cf set-env` alone leaves the selected buildpack unchanged.
+## Choose a rollout
 
-## Deployment strategies
+Check compatibility across versions, shared data and background work. If overlap is unsafe,
+isolate the workloads or plan an approved outage to drain traffic and stop the old version
+before starting the new one.
 
-- **Blue-green:** Keep the live app (`<app>`) running while pushing `<app>-green` (`cf push <app>-green -f manifest.yml --no-route`),
-  mapping a test route, smoke-testing, mapping the production route, verifying shared-route traffic
-  and telemetry, unmapping `<app>`, soaking, unmapping the test route, deleting `<app>`, and renaming
-  `<app>-green` to `<app>`.
-  - *Single-stanza manifest override:* In CLI v7+, an app name absent from a single-stanza `manifest.yml`
-    overrides the stanza's app name; multi-stanza manifests fail with `AppNotInManifestError`.
-  - *`--no-route` caveat:* CF manifest docs say existing routes stay, whereas CLI v8 integration tests
-    expect them removed — verify on non-prod before reusing an existing green app.
-- **Rolling (`--strategy rolling`):** Replaces instances inside one app (`--max-in-flight N`, default 1)
-  when overlapping old/new instances are safe.
-- **Canary (`--strategy canary --instance-steps 5,10,20`):** Experimental in CAPI. Requires cf CLI
-  v8.8.0+ and CAPI v3.173.0+ (`--instance-steps` needs CAPI v3.189.0+). Pauses between steps for
-  `cf continue-deployment` or `cf cancel-deployment`. Quota must cover `max_in_flight` temporary
-  instances plus one more while paused.
+- **Rolling.** Use `--strategy rolling` when versions can coexist within one app.
+- **Blue-green.** Before pushing green, confirm its distinct app name and exclude production
+  routes from its manifest and existing mappings. Verify `--no-route` behavior in nonproduction
+  before relying on it. Isolate worker side effects separately. Confirm only the test route
+  reaches green, then smoke-test it. Map the production route and verify green serves real
+  requests before unmapping blue. Keep blue available through soak.
+- **Canary.** Experimental. Requires CLI v8.8+ and CAPI v3.173+. With CAPI v3.189+,
+  `--strategy canary --instance-steps 5,10,20` specifies percentage weights. Check telemetry at
+  each pause before proposing `cf continue-deployment` or `cf cancel-deployment`. Budget for steady state, one extra
+  paused instance and `max_in_flight` overlap. Confirm peak quota in nonproduction.
 
-## Rollback truth and limits
+## Recover from the observed state
 
-- **Blue-green rollback by phase:** Pre-prod-map → delete/leave green; shared route → unmap green;
-  after unmapping old app (before delete) → remap old app, verify, unmap green; after delete/rename →
-  requires pushing the previous artifact and restoring non-revision settings.
-  For HTTP routes, use the same domain, hostname, and path on `cf map-route` and `cf unmap-route`.
-  Preserve `--path` for path-specific routes. Verify the intended app serves requests on that
-  exact route before removing the other mapping.
-- **Revision rollback (`cf rollback <app> --version <n>` or Apps Manager **Revisions → Redeploy**):**
-  Deploys revision `<n>`'s droplet, env vars, start commands, and sidecars as a **new higher revision**
-  (`Rolled back to revision <n>`), reverting any env change made since `<n>`. It does **not** restore
-  routes, service bindings, or instance scale, and works only while the droplet is retained (defaults:
-  5 droplets vs. 100 CAPI revisions). Back out a bad rollback by rolling back to the prior revision or
-  rolling forward.
-- **`cf cancel-deployment` is not rollback:** Resets the droplet of an active rollout (cancelling a
-  rolling rollback puts the bad droplet back!), leaves env/binding changes intact, and does not
-  guarantee zero downtime.
-- **Irreversible effects:** Neither route nor revision rollback reverses database migrations (load
-  `database-reliability` for expand/contract) or external messages/webhooks already sent.
+- **Routes.** Before production mapping, isolate green. While both serve, unmap green. If blue
+  was unmapped, remap it and verify service before removing green. Preserve domain, hostname
+  and `--path`. After blue is deleted, restore the previous artifact and configuration.
+- **Revision.** `cf rollback <app> --version <n> [-f]` prompts without `-f` and defaults to rolling.
+  Hold rollback until the droplet is confirmed available and quota covers `--max-in-flight`
+  extra instances (default one).
+  Rollback creates a higher revision restoring the droplet, environment, commands and sidecars.
+  Restore routes, bindings and scale separately if needed.
+- **Cancellation.** Confirm the active deployment belongs to this release. Cancellation resets
+  the droplet and can restore the failing version during rollback. Environment and binding
+  changes persist. Downtime is possible.
 
-## Deploy plan checklist
-
-Lead plans with `draft — unapproved`, `ready`, `blocked`, or `unverified` and cover:
-1. **Scope & approval:** foundation API, org, space, app, routes, artifact/manifest digest and diff,
-   strategy, blast radius, release owner, and approval/change-record ID.
-2. **Target facts:** current state, bindings (names only, never secrets), quotas, health checks,
-   telemetry, CLI/CAPI versions, DB migrations, and prior-droplet availability.
-3. **Human-run sequence:** ordered commands, hold/soak checkpoints, readback (`cf app`, routes,
-   metrics/logs), and abort thresholds.
-4. **Recovery & gaps:** phase-by-phase backout, non-reversible limits, and `[unverified]` assumptions.
+Plan separately for migrations (`database-reliability`) and external effects. Lead with
+`draft — unapproved`, `ready`, `blocked` or `unverified`. Include the target, artifact and manifest
+digests, approval record, human-run steps, hold points, verification, abort thresholds,
+phase-specific recovery and unresolved assumptions.

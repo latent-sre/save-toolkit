@@ -1,7 +1,8 @@
 # PCF deployment job
 
-For PCF deployment-job authoring. `SKILL.md` owns authority; load `stack-profile` before runner,
-infrastructure, runtime or identity recommendations.
+Prepare the job for a human release owner under `production-change-gate`. Follow the execution
+limits in [cicd-github](../SKILL.md) and consult `stack-profile` before recommending runners,
+infrastructure, runtimes, or identities.
 
 ## Contents
 
@@ -11,37 +12,37 @@ infrastructure, runtime or identity recommendations.
 
 ## Preconditions and design
 
-- An owner-confirmed runner group with foundation access, selected by group and labels; labels
-  alone do not restrict the eligible group. Supply checksum-verified pinned cf CLI v8 and approved
-  pinned `python3` with pinned PyYAML in its managed environment. `python3 -I` ignores user-site
-  packages and `PYTHONPATH`; discovery itself uses only stdlib.
-- A GitHub environment whose required reviewers and environment-scoped credentials for a
-  least-privilege PCF service account are configured on this repository.
-  Naming the environment in YAML does not establish that protection.
-- A deployment-branch rule on that environment limiting deploys to the reviewed branch or tags,
-  verified in the repository settings. GitHub's default is no restriction, so without the rule and
-  the job's `if:` guard a pull-request run can deploy unmerged code with production credentials.
-- A trusted `build` job that uploads `app-build` with `app.zip` and a reviewed single-app
-  `manifest.yml`, and exposes their SHA-256 digests as `app_sha256` and `manifest_sha256` outputs.
-  The manifest must be self-contained, without credentials or a Docker-image deployment path.
-- Shell tracing off. `cf auth` with no arguments reads `CF_USERNAME` and `CF_PASSWORD` from the
-  environment; never put them in argv.
-- Health checks, rollback commands, and the release-readiness and exact human approval evidence
-  required by the existing production-change process. Preparing this evidence grants no approval.
+Rolling and shared-route blue-green deployments can both serve old and new versions at once.
+Check compatibility with callers, shared data, and background work. If overlap is unsafe, use
+`pcf-ops` to plan a cutover that prevents it. Neither strategy reverses migrations or external effects.
+
+- Select an owner-approved runner group with foundation access, then filter by label.
+  Pin and checksum-verify cf CLI v8. Pin Python and PyYAML in the managed environment
+  available to `python3 -I`, which ignores user packages and `PYTHONPATH`.
+- Verify the production environment's required reviewers, deployment branch or tag restrictions,
+  and scoped credentials for a least-privilege PCF account in repository settings. Keep the job's
+  event and branch guard. Naming the environment alone establishes no protection.
+- A trusted `build` job uploads `app-build` containing `app.zip` and a reviewed, self-contained
+  single-app `manifest.yml` without credentials or Docker images. Expose their SHA-256 digests as
+  `app_sha256` and `manifest_sha256`. Have `verify-nonprod` test those inputs before promotion.
+  A separate deploy workflow must retrieve and verify the attested inputs by digest.
+- Disable shell tracing. Pass `CF_USERNAME` and `CF_PASSWORD` to `cf auth` through the environment
+  and keep them out of command arguments.
+- Prepare health checks, recovery commands, and release-readiness evidence. The human release
+  owner must obtain approval for the exact change before execution.
 
 ## Planning skeleton
 
-Follow the repository's action-version policy; absent one, pin reviewed full commit SHAs as shown.
-The general skill does not impose the PCF example's identity choices on other workflows.
+Follow the repository's action-version policy. Absent one, pin reviewed full commit SHAs as shown.
 
 ```yaml
 deploy-prod:
-  needs: build
-  if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'  # a human starts each deploy, from main only
+  needs: [build, verify-nonprod]  # promote the exact tested build artifact; production environment reviewers gate execution
+  if: github.event_name == 'push' && github.ref == 'refs/heads/main'
   runs-on: { group: <approved-pcf-runner-group>, labels: [self-hosted, pcf] }  # the group limits who may run it; labels select within it
   timeout-minutes: 20
   environment: production
-  concurrency: { group: deploy-prod, cancel-in-progress: false }
+  concurrency: { group: deploy-prod-<app>, cancel-in-progress: false }
   permissions: { contents: read }
   env:
     RELEASE_DIR: ${{ github.workspace }}/.pcf-release-${{ github.run_id }}-${{ github.run_attempt }}
@@ -68,15 +69,16 @@ deploy-prod:
             with open(sys.argv[1], encoding="utf-8") as stream:
                 manifest = yaml.safe_load(stream)
             apps = manifest["applications"]
-            if (type(apps) is not list or len(apps) != 1 or not os.environ["APP_NAME"]
-                    or apps[0]["name"] != os.environ["APP_NAME"]):
-                raise ValueError("inconsistent application identity")
+            if (type(apps) is not list or len(apps) != 1 or not isinstance(apps[0], dict)
+                    or not os.environ["APP_NAME"] or apps[0]["name"] != os.environ["APP_NAME"]
+                    or "docker" in apps[0]):
+                raise ValueError("invalid or disallowed application manifest")
         except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
-            raise SystemExit("Manifest must contain exactly one application named APP_NAME")
+            raise SystemExit("Manifest must contain exactly one non-Docker application named APP_NAME")
         PY
         v="$(cf version)"; echo "$v"; [[ "$v" == *" version 8."* ]]
-    - name: Deploy
-      id: deploy
+    - name: Discover current revision
+      id: discover
       shell: bash
       env:
         CF_API: ${{ secrets.CF_API }}
@@ -88,7 +90,7 @@ deploy-prod:
         set -euo pipefail
         umask 077
         export CF_HOME
-        CF_HOME="$(mktemp -d "${RUNNER_TEMP%/}/cf-deploy.XXXXXX")"
+        CF_HOME="$(mktemp -d "${RUNNER_TEMP%/}/cf-discover.XXXXXX")"
         trap 'rm -rf -- "$CF_HOME"' EXIT
         trap 'exit 130' INT
         trap 'exit 143' TERM
@@ -131,6 +133,27 @@ deploy-prod:
           echo "Prior deployed revision: $previous_revision"
         fi
         printf 'first_deploy=%s\nprevious_revision=%s\n' "$first_deploy" "$previous_revision" >> "$GITHUB_OUTPUT"
+    - name: Deploy
+      id: deploy
+      shell: bash
+      env:
+        CF_API: ${{ secrets.CF_API }}
+        CF_USERNAME: ${{ secrets.CF_USERNAME }}
+        CF_PASSWORD: ${{ secrets.CF_PASSWORD }}
+        CF_ORG: ${{ vars.CF_ORG }}
+        CF_SPACE: ${{ vars.CF_SPACE }}
+      run: |
+        set -euo pipefail
+        umask 077
+        export CF_HOME
+        CF_HOME="$(mktemp -d "${RUNNER_TEMP%/}/cf-deploy.XXXXXX")"
+        trap 'rm -rf -- "$CF_HOME"' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        cf api "$CF_API"
+        cf auth
+        cf target -o "$CF_ORG" -s "$CF_SPACE"
+        echo 'push_ready=true' >> "$GITHUB_OUTPUT"
         cf push "$APP_NAME" -f "$RELEASE_DIR/manifest.yml" -p "$RELEASE_DIR/app.zip" --strategy rolling
         cf app "$APP_NAME"
     - name: Verify health
@@ -142,20 +165,20 @@ deploy-prod:
         status="$(curl --disable --fail --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 10 --retry 5 --retry-delay 5 --retry-max-time 60 "$HEALTH_URL")" && rc=0 || rc=$?
         [[ "$rc" == 0 && "$status" == 200 ]] || { echo "::error::Expected HTTP 200 from readiness endpoint; received ${status:-no response} (curl exit $rc)"; exit 1; }
     - name: Recovery handoff
-      if: ${{ (failure() || cancelled()) && steps.deploy.outcome != 'skipped' }}
+      if: ${{ (failure() || cancelled()) && steps.deploy.outputs.push_ready == 'true' }}
       shell: bash
       env:
-        FIRST_DEPLOY: ${{ steps.deploy.outputs.first_deploy }}
-        PREVIOUS_REVISION: ${{ steps.deploy.outputs.previous_revision }}
+        FIRST_DEPLOY: ${{ steps.discover.outputs.first_deploy }}
+        PREVIOUS_REVISION: ${{ steps.discover.outputs.previous_revision }}
       run: |
-        echo "::error::Deploy or health check did not succeed. The release owner chooses the recovery:"
+        echo "::error::Release owner must confirm whether this release reached PCF before retrying or recovering."
+        echo "Check the target, active deployment and deployed revision for \"$APP_NAME\"."
         if [[ "$FIRST_DEPLOY" == true ]]; then
-          echo "First deploy: no previous revision exists; inspect the app and use the approved first-deploy recovery plan."
+          echo "First deploy. If the app was created, use the approved first-deploy recovery plan."
         elif [[ "$FIRST_DEPLOY" == false && "$PREVIOUS_REVISION" =~ ^[1-9][0-9]*$ ]]; then
-          echo "rollout still running: cf cancel-deployment $APP_NAME"
-          echo "rollout finished: cf rollback $APP_NAME --version $PREVIOUS_REVISION"
+          echo "Prior revision: $PREVIOUS_REVISION. Verify its droplet is still available."
         else
-          echo "Discovery incomplete or outputs unavailable: inspect the job and app state before choosing recovery."
+          echo "Prior state unknown. Reconcile deployment history with the release owner."
         fi
     - name: Dispose release bytes
       if: ${{ always() }}
@@ -163,43 +186,28 @@ deploy-prod:
       run: rm -rf -- "$RELEASE_DIR"
 ```
 
-This is a planning example; the human release owner owns deployment execution.
-`--strategy rolling` serves old and new instances at the same route during the rollout; use it only
-when they are compatible. Otherwise the human release owner plans blue-green with
-`pcf-ops`. Neither path undoes data migrations or external effects.
-The private `CF_HOME` contains tokens. Never cache/upload it. The runner owner must remove job
-storage after forced termination or host loss, when shell traps cannot run; ephemeral registration
-alone does not erase the filesystem. Record that cleanup evidence before runner reuse.
+Never cache or upload `CF_HOME`. If forced termination or host loss prevents cleanup, the runner
+owner must remove job storage and record evidence before reuse, even for ephemeral runners.
 
 ## Verification and rollback handoff
 
-Keep explicit health checks and nonexecuting recovery advice, as in `Verify health`/`Recovery handoff`.
-Before credentials, bind the sole manifest app to `APP_NAME`; use that identity in discovery,
-[push](https://cli.cloudfoundry.org/en-US/v8/push.html), inspection and recovery. Adapt readiness URL/
-success contract (including content when needed). This example requires direct HTTP 200, rejects
-redirects, suppresses bodies and annotates curl failures. Retries are count/time-bounded:
-`Retry-After` overrides `--retry-delay`, so retain `--retry-max-time`. First-argument `--disable`
-prevents runner curl config changing behavior; `--fail` alone accepts redirects. See
-[curl options](https://curl.se/docs/manpage.html).
-A successful, complete empty app list establishes a first deploy; lookup errors,
-malformed responses, multiple apps, or missing/non-deployable/multiple current revisions stop
-before `cf push`. First-deploy approval must include recovery without revision rollback (for example,
-the release owner's approved stop/isolation of the newly created app and routes); the job never
-invents a prior revision. Scope the list to the targeted space and URL-encode the name.
-The [CAPI app list](https://v3-apidocs.cloudfoundry.org/#list-apps) and
-[deployed-revision list](https://v3-apidocs.cloudfoundry.org/#list-deployed-revisions-for-an-app)
-supply the machine contract; [cf CLI v8 curl](https://cli.cloudfoundry.org/en-US/v8/curl.html)
-provides `--fail` for HTTP errors. This is an observation before the push, not a remote lock;
-exclude concurrent deployments to this app through other jobs or humans during the approved window.
-The published cf CLI v8 command pages describe 8.0.0 and omit later behavior: read `cf help
-<command>` on the runner's pinned CLI. Current v8 `cf push` and `cf rollback` also accept
-`--strategy canary` with `--max-in-flight` and `--instance-steps`.
-`cf rollback <app> --version <n>` requires the version and prompts unless `-f`.
-`cf cancel-deployment <app>` resets the droplet but not environment-variable or binding changes, and
-does not guarantee zero downtime. Revision retention limits the rollback; see
-`pcf-ops`. A job timeout or cancellation during `cf push` likely leaves the
-platform rollout running, so check `cf app` before choosing. Static validation
-cannot prove foundation reachability, credential validity, application health, or rollback success;
-keep those `[unverified]` until the human-approved run produces evidence. Report the workflow and
-artifact SHA, PCF API/org/space identifiers without credentials, environment, runner group,
-manifest, verification commands, rollback commands, and the approval still required.
+- **Before the push.** Confirm foundation, org, space, and app. Match `APP_NAME` to the manifest
+  before authentication. Exclude concurrent deploys during the approved window. Only a successful,
+  complete, empty [app lookup](https://v3-apidocs.cloudfoundry.org/#list-apps) establishes a first
+  deploy. Require an approved recovery plan for that case. For an existing app, stop unless
+  [discovery](https://v3-apidocs.cloudfoundry.org/#list-deployed-revisions-for-an-app) finds exactly
+  one deployed revision and it is deployable.
+- **After the push.** Digests verify the inputs to `cf push`. [Staging](https://docs.cloudfoundry.org/devguide/push-sub-commands.html)
+  creates a new droplet. The example checks for a direct HTTP 200. Keep retries bounded, reject redirects,
+  and suppress response bodies. Confirm the deployed revision and use a release identifier or
+  correlated telemetry to verify which build served the intended route. Without that evidence,
+  mark release identity as unverified.
+- **On failure or interruption.** `push_ready` means setup finished. A rollout can outlast the
+  job, even if the handoff never runs. Check `cf app`, deployment history and release identity
+  before retrying. Consider cancellation only for this release’s active rollout and rollback
+  only after confirming the faulty revision is deployed. If state is unclear, stop and reconcile.
+  The human release owner follows `pcf-ops` and `production-change-gate` for recovery.
+
+Report the workflow commit, artifact and manifest digests, target, environment, runner group,
+verification evidence, recovery commands, and outstanding approvals. Mark untested outcomes
+as unverified.

@@ -5,7 +5,8 @@ description: >-
   contracts, integrations, failure behavior, and durable work accepted by an API. Triggers:
   'add an endpoint', 'build an API', 'wrap X behind an API', 'integrate an upstream API'.
   Not for standalone workers, schedulers or persistence changes (software-engineer),
-  UI work (frontend-craft), or live database operations (database-reliability).
+  UI work (frontend-craft), or schema migrations, query plans, pool tuning, and live database
+  operations (database-reliability).
 argument-hint: "[the HTTP API or integration to build or change]"
 ---
 
@@ -62,8 +63,12 @@ Verify compatible releases against official docs for new APIs and upgrades.
   and resume it on startup/runtime (never `BackgroundTasks` or in-memory threads). Use transactional
   queues or an outbox (marking sent only after durable broker acceptance).
 - **Queue consumers:** Commit event-ID deduplication and local effects together before acking. In Celery,
-  `acks_late` alone acknowledges worker-process death; redelivery requires `task_reject_on_worker_lost`
-  plus bounded retries and dead-letter states (never reset IDs to recycle poison messages). On shutdown,
+  `task_acks_late=True` alone acknowledges worker-process death; redelivery requires
+  `task_reject_on_worker_lost=True` and `worker_prefetch_multiplier=1` (so dying workers do not hoard
+  tasks). Crash-requeued tasks do not increment Celery's `max_retries`, so bound poison crash loops
+  externally with broker delivery-limit dead-lettering or a persisted attempt counter (never reset IDs
+  to recycle poison messages). On Redis brokers, redelivery waits for `visibility_timeout`, which also
+  duplicates tasks running longer than that timeout. On shutdown,
   stop intake, drain within deadline, and fence stale lease owners at the write boundary.
 
 ## Consuming upstream APIs

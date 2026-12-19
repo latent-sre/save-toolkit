@@ -1,73 +1,55 @@
 ---
 name: pcf-ops
 description: >-
-  Investigate application-side PCF/TAS failures and plan human-executed PCF deploys, blue-green
-  cutovers, scaling, and rollbacks. Triggers: 'the app is crashing', 'why is my app 502-ing',
-  'deploy this app to PCF', 'roll back or scale this PCF app'. Not for foundation-wide Diego/Gorouter
-  repairs (escalate to the platform team with evidence) or gate verdicts (production-change-gate).
-compatibility: Requires Apps Manager access to the target PCF foundation; the cf v8 equivalents need that CLI installed
-argument-hint: "[the app, platform symptom, or deploy/rollback plan]"
+  Investigate application failures on Cloud Foundry (PCF/TAS), including crashes, routing errors,
+  and failed deployments. Plan human-executed deploys, scaling, cutovers, and rollback.
+  Use production-change-gate for approval decisions.
+compatibility: Authorized Apps Manager or cf CLI v8 access, or sanitized operator evidence.
+argument-hint: "[app, symptom, or deployment plan]"
 ---
 
-# PCF / TAS operations and deploy planning (cf CLI v8)
+# PCF application operations
 
-Stay on the application side of PCF (VMware TAS / Elastic Application Runtime). Observe the app,
-distinguish app faults from platform-wide symptoms, and prepare deploy, scale, or rollback
-plans. Never operate foundation internals (BOSH, Ops Manager, Diego cells, Gorouter,
-CredHub/UAA), and **never execute state-changing commands** — a human release owner runs them after
-approval under `production-change-gate`.
+Diagnose the application and prepare changes for a human release owner. Never change live state
+or operate foundation internals. Follow `production-change-gate` for approval.
 
-## First look (Apps Manager & `cf` v8)
+## Locate the failure
 
-Confirm the target foundation, org, and space before reading app data. Use Apps Manager
-or an authorized `cf` v8 equivalent.
+Confirm foundation, org, space, and app. Identify the affected route or workload, process type,
+instances, and UTC window. Compare failing and healthy instances. Check when a revision or
+configuration change reached the affected process before attributing a failure to it.
 
-| Question | Apps Manager | `cf` equivalent |
+Use only authorized read paths. With shell access, `sre-assistant` may run only the five `cf`
+forms below. Mask usernames. If access or output protection is unavailable, ask for sanitized
+evidence.
+
+| Apps Manager | CLI | Look for |
 |---|---|---|
-| Right foundation/org/space? | Foundation URL, then org/space picker | `cf target` |
-| Running, how many instances? | **Overview** instance table: state, CPU, memory each | `cf app <app>` |
-| What changed, and who? | App **Overview** events: crash, restart, scale, update, with times | `cf events <app>` |
-| What do recent logs say? | **Observability > Logs**, without pressing Play (live stream) | `cf logs <app> --recent` |
+| Foundation and org/space picker | `cf target` | Target mismatch |
+| Overview | `cf app <app>` | Running vs. desired instances by process, CPU and memory |
+| Overview events | `cf events <app>` | Crash, restart, restage or scale near onset |
+| Application → Revisions | `cf revisions <app>` | Revision history only. Confirm droplet retention separately. |
+| Observability → Logs | `cf logs <app> --recent` | Errors by process and instance. Avoid live streams. |
 
-- `sre-assistant` may run only bare `cf target`, `cf app <app>`, `cf events <app>`, `cf logs <app> --recent`,
-  and `cf revisions <app>` (never live `cf logs` tails or target-changing flags), and must mask
-  authentication usernames before returning output. Ask the human for Apps Manager views or sanitized
-  excerpts when CLI access or output protection is unavailable.
-- `cf logs --recent` and Apps Manager **Logs** pull from Log Cache (capped at ~1,000 lines and pruned
-  by memory, not time). Record the interval actually covered. For older logs, locate the app's
-  configured backend with `stack-profile` and use `obs-analysis` for queries.
-- A crash/OOM, restage, scale, or `audit.app.update` / `droplet.create` in **Overview** events or
-  **Application > Revisions** (`cf revisions <app>`) at onset is the first change lead to check.
+Recent logs are capped. Record the actual time range. For gaps, locate the configured backend
+with `stack-profile` and query it with `obs-analysis`.
 
-## Drill in & credential-bearing reads (human-only)
+## Human-only observations
 
-| Question | Apps Manager | Human-run `cf` |
-|---|---|---|
-| GUID and processes | **Overview** | `cf app <app> --guid` |
-| Per-instance state/CPU/mem/disk | **Overview** instances | `cf curl /v3/apps/<guid>/processes/web/stats` |
-| Routes | **Networking > Routes** | `cf routes` |
-| Services and plan | **Application > Services** | `cf services`; `cf service <name>` |
+- `cf app <app> --guid` returns the app GUID. For a snapshot of the affected process, use
+  `cf curl /v3/apps/<guid>/processes/<type>/stats`. Use historical metrics for trends.
+- Check route mappings and service plans in Apps Manager or with `cf routes`, `cf services`
+  and `cf service <name>`. Share only sanitized details.
+- Never run or request `cf env`, `cf service-key`, `CF_TRACE`, `cf revision` or expanded
+  revision details. Treat `cf ssh` and port forwarding as privileged remote access.
+  Give the release owner the target, purpose and exit plan under `production-change-gate`.
 
-- Never run or request `cf env`, `cf service-key`, `CF_TRACE`, singular `cf revision`, or an
-  expanded row in Apps Manager **Application > Revisions** (they expose environment variables and
-  credentials). A human captures and sanitizes only the smallest needed excerpt outside agent context.
-- Treat `cf ssh` (including database port-forwarding) as privileged Tier-2/3 shell access, never
-  read-only triage; hand the human release owner the exact target, purpose, and exit/rollback plan.
-- For CPU or memory trends, check the app's metrics history in a configured source such as
-  PCF App Metrics or Grafana. A `cf curl` snapshot only shows current usage.
+## Follow the evidence
 
-## App-side vs. platform-side escalation
+- [Crashes and health checks](./references/application-crashes-and-health-checks.md) for startup, OOM, stalled workers, Spring Boot or JVM sizing.
+- [Router errors](./references/router-errors.md) for failed requests, backend connections or certificate errors.
+- [Deploys, scaling, and rollback](./references/deploys-scaling-and-rollback.md) before proposing changes.
 
-If evidence points to an app release or config, continue app-side triage with the application owner.
-Escalate a credible platform signal (Diego cell evacuation coinciding with instance loss, widespread
-502s across apps, Gorouter cert/clock-skew errors, SSH port 2222 timeouts) to the platform team with
-the observed foundation, org, space, app, affected routes/instances, UTC window/trend, relevant
-events/logs/changes, and open hypotheses.
-
-## Read the matching reference
-
-| Need | Reference |
-|---|---|
-| Crashes, exit status 137, OOM, `$PORT`, health checks, Spring Boot management port, or Java buildpack memory sizing | [Application crashes and health checks](./references/application-crashes-and-health-checks.md) |
-| `X-Cf-RouterError`, 404/502/503, keep-alive races, connection limits, route services, or cert/clock-skew | [Router errors](./references/router-errors.md) |
-| State-changing command effects, restart vs. restage, blue-green/rolling/canary deploy plans, scaling, or rollback limits | [Deploys, scaling, and rollback](./references/deploys-scaling-and-rollback.md) |
+Escalate credible platform signals such as simultaneous failures across unrelated apps or
+instance loss during cell evacuation. Give the platform team the target, affected routes and
+instances, UTC timeline, relevant changes, evidence and open questions.

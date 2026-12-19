@@ -1,27 +1,17 @@
-# mPulse RUM — reading real-user evidence
+# Diagnose an mPulse regression
 
-## What it measures
+Compare the same page or journey over comparable windows. Check beacon volume and instrumentation
+changes first. Segment by browser, device, network, ISP and region to distinguish a slower experience
+from a shift in who was measured.
 
-Boomerang browser beacons feed mPulse aggregates and its REST/JSON Query API:
-
-- **Back-End Time:** navigation start to first response byte. **Front-End Time:** first response
-  byte through onload/page-ready, including asset fetches and browser execution.
-- **Core Web Vitals:** LCP, INP (responsiveness), CLS. Custom timers/metrics require confirmed
-  instrumentation on the target site.
-- **Waterfall:** uses Resource Timing for object-level DNS, TCP, TLS, request, and response durations.
-
-## Diagnosing a regression — the slicing method
-
-Compare equal-duration windows across browser, OS, device, network, geography, and ISP populations:
-
-| Change | Discriminating evidence |
+| Observation | Discriminating evidence |
 |---|---|
-| Back-End rises, Front-End flat | Property activations, Traffic by Hostname offload, origin telemetry, or Origin Time timer when instrumented. Regional/ISP skew points to network/edge path; uniform rise leaves edge, origin, and traffic-mix changes open (`turnAroundTimeMSec` does not isolate origin latency). |
-| Front-End rises, Back-End flat | Waterfall separates asset network/server waits from JS, third-party tags, and rendering. A fast base document does not clear servers handling later asset requests. |
-| Both rise | Shared delivery dependencies, traffic mix, or page/instrumentation changes; compare base-document and asset timings. |
+| Back-End Time rises | Navigation to first byte includes DNS, TLS and delivery. Compare the waterfall, property activations, cache offload and origin telemetry. |
+| Front-End Time rises | From first byte to page-ready, separate asset fetches and API waits from script execution, third-party work and rendering. A fast document can still load slow assets. |
+| Both rise | Check shared delivery dependencies, page changes, sampling and traffic mix. |
 
-## Boundaries
+Use LCP for loading, INP for responsiveness and CLS for layout stability. Confirm custom timers
+exist on the affected site. Use DataStream 2 for cache rates.
 
-- Flat sampled RUM cannot clear a failing synthetic journey: failed sessions may emit no beacon.
-  Compare URL/journey, window, geography/device mix, and beacon volume against request logs.
-- Per-beacon edge cache hit/miss attribution is unconfirmed; use DataStream 2 for cache rates.
+Failed journeys may emit no beacon. Compare synthetic results with request logs and beacon
+counts for the affected population before concluding users are healthy.
