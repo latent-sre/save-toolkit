@@ -3,9 +3,8 @@
 
 Wired in THIS repo at plugin scope: `hooks/hooks.json` receives every Bash `PreToolUse` event.
 The read-only ALLOWLIST below acts only when `agent_type` identifies `sre-assistant` or
-`principal-engineer`; the credential DENYLIST near the bottom of the file acts for every roster lane. Both no-op for the main loop. (`observability-engineer` left the roster on
-2026-08-21 — docs/decisions/2026-08-21-observability-engineer-unguarded-bash.md — so it can apply
-Grafana dashboards over HTTP and run config validators itself; it now holds unguarded Bash like
+`principal-engineer`; the credential DENYLIST near the bottom of the file acts for every roster lane. Both no-op for the main loop. (`observability-engineer` left the guarded roster so it can apply
+Grafana dashboards over HTTP and run config validators itself; it holds unguarded Bash like
 `software-engineer`.) Claude Code silently ignores hooks embedded in plugin-shipped agent frontmatter, so the
 session hook is load-bearing.
 The guard scopes ITSELF on the payload's agent identity and no-ops for everything else.
@@ -15,7 +14,7 @@ is SILENTLY IGNORED ("For security reasons, `hooks`, `mcpServers`, and `permissi
 supported for plugin-shipped agents" — code.claude.com/docs/en/plugins-reference). Probed on CLI
 2.1.200: a plugin agent's frontmatter hook never fired, while a byte-identical hook on a
 project-scope agent did. Leaving `hooks:` on a plugin agent would read as armor and provide none, so
-validate_fleet.py now rejects that key outright.
+`scripts/test_hook_wiring.py` rejects `hooks:` in agent frontmatter outright.
 
 Nor can the `tools:` field do this job. A scoped grant like `tools: Bash(git diff:*)` LOOKS like it
 narrows Bash, and does nothing: probed on CLI 2.1.200, agents granted `Bash(git diff:*)` and
@@ -49,8 +48,7 @@ NO CODE EXECUTION, DELIBERATELY. There is no `python`, `pytest`, `npm`, or `make
 and no exemption for any script — not even this repository's own validator. Running a repo's test
 suite executes that repo's code under your account; no command filter can make that read-only, and
 pretending otherwise is the dishonest part. A reviewer cites the builder's test evidence or CI
-instead. This also dissolves, rather than fixes, the old relative-path exemption for
-`scripts/validate_fleet.py`, which a repository under review could have supplied itself.
+instead.
 
 Honest boundary — this is still NOT a sandbox. An allowlisted command with a flag combination we
 did not consider may yet do something surprising, and a reviewer that can read files can read
@@ -62,7 +60,7 @@ SCOPING CONTRACT (probed, not assumed): the stdin payload carries `agent_type` �
 plugin agent (`save-toolkit:sre-assistant`), bare for a project/user-scope one. THE MAIN LOOP CARRIES
 NO `agent_type` KEY AT ALL, which is what makes a session-wide hook safe: the user's own Bash can
 never match GUARDED_AGENTS and is never inspected. `agent_type` is UNDOCUMENTED, so if it is ever
-renamed upstream the guard would silently stop guarding — see the contract canary in main().
+renamed upstream the guard would silently stop guarding — see the contract canary in decide().
 
 Decision transport: a deny is the permissionDecision JSON on stdout with exit EXIT_DENY (43); an
 allow is empty stdout with exit EXIT_ALLOW (42). The distinctive codes are how the hook tells THIS
@@ -81,11 +79,12 @@ import shlex
 import sys
 from pathlib import Path
 
-# Type checkers treat a name spelled TYPE_CHECKING as true; at runtime this skips importing
-# `typing`, which measured ~1.5 ms of every hook call's ~17 ms on Python 3.11.
+# Type checkers treat TYPE_CHECKING as true; at runtime this avoids importing `typing` on every
+# hook startup under `python -I -S`.
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import NoReturn
+    from collections.abc import Callable
+    from typing import Any
 
 # The namespace Claude Code would prepend if this repo were ever installed as a plugin; guarding
 # both forms means the guard cannot be sidestepped by installing the agents a different way.
@@ -250,6 +249,22 @@ _OS_READ_FORMS: dict[str, set[tuple[str, ...]]] = {
 _COPILOT_POSIX_READERS = frozenset({"date", "dig"})
 
 
+_PS_TOKEN = r'''(?:"[^"\r\n]*"|'[^'\r\n]*'|[A-Za-z0-9_./:=,?*%+\\-]+)'''
+_GRAFANA_PARSER_CACHE: tuple[str, int, int, Callable[[list[str]], Any]] | None = None
+
+
+def _grafana_parse_args(canonical: Path) -> Callable[[list[str]], Any]:
+    """Load `parse_args` from the canonical Grafana read helper, cached by path/mtime/size."""
+    global _GRAFANA_PARSER_CACHE
+    info = canonical.stat()
+    key = (str(canonical), info.st_mtime_ns, info.st_size)
+    if _GRAFANA_PARSER_CACHE is not None and _GRAFANA_PARSER_CACHE[:3] == key:
+        return _GRAFANA_PARSER_CACHE[3]
+    parse_args: Callable[[list[str]], Any] = runpy.run_path(str(canonical), run_name="_grafana_read_guard")["parse_args"]
+    _GRAFANA_PARSER_CACHE = (*key, parse_args)
+    return parse_args
+
+
 def grafana_helper_allowed(command: str, powershell: bool = False, *, shell_independent: bool = False) -> bool:
     """Fixed installed helpers, with literal args validated by their own parser.
 
@@ -267,8 +282,9 @@ def grafana_helper_allowed(command: str, powershell: bool = False, *, shell_inde
     literal = (r"(?!~)(?![A-Za-z_][A-Za-z0-9_]*=[^ ]*~)[A-Za-z0-9_+/:=.,~-]+"
                if shell_independent else r"(?:[A-Za-z0-9_+/=-]+|'[^'\r\n]*')")
     path_literal = r'"[^"$`%!^\r\n]+"' if shell_independent else r'''(?:"[^"$`\r\n]+"|'[^'\r\n]+')'''
+    # The read helper and this guard remain stdlib-only (`-I -S`); no general Python grant is added.
     match = re.fullmatch(
-        r'python(?:3|\.exe)? -I(?P<no_site> -S)? (?P<path>' + path_literal + r') '
+        r'python(?:3|\.exe)? -I -S (?P<path>' + path_literal + r') '
         + r"(?P<args>" + literal + r"(?: " + literal + r")*)", command,
     )
     wrapper = False
@@ -291,16 +307,15 @@ def grafana_helper_allowed(command: str, powershell: bool = False, *, shell_inde
     selected = paths.get(supplied)
     if selected is None:
         return False
-    # The read helper and this guard remain stdlib-only; no general Python/path grant is added.
-    if not wrapper and not match['no_site']:
-        return False
     try:
         # A generated copy must still be the reviewed canonical helper, not a stale
         # or edited same-named program. Missing files fail closed.
         reviewed = canonical.with_suffix(".ps1") if wrapper else canonical
-        if selected.read_bytes().replace(b"\r\n", b"\n") != reviewed.read_bytes().replace(b"\r\n", b"\n"):
+        if not reviewed.is_file():
             return False
-        if wrapper and selected.with_suffix(".py").read_bytes().replace(b"\r\n", b"\n") != canonical.read_bytes().replace(b"\r\n", b"\n"):
+        if selected != reviewed and selected.read_bytes().replace(b"\r\n", b"\n") != reviewed.read_bytes().replace(b"\r\n", b"\n"):
+            return False
+        if wrapper and selected.with_suffix(".py") != canonical and selected.with_suffix(".py").read_bytes().replace(b"\r\n", b"\n") != canonical.read_bytes().replace(b"\r\n", b"\n"):
             return False
         arguments = shlex.split(match["args"], posix=True)
         if wrapper:
@@ -318,8 +333,7 @@ def grafana_helper_allowed(command: str, powershell: bool = False, *, shell_inde
             return False
         if not arguments or arguments[0] not in {"dashboard", "query", "search", "alerts", "annotations", "silences", "render"}:
             return False
-        helper = runpy.run_path(str(canonical), run_name="_grafana_read_guard")
-        helper["parse_args"](arguments)
+        _grafana_parse_args(canonical)(arguments)
     except (Exception, SystemExit):
         return False
     return True
@@ -337,7 +351,6 @@ def explain_powershell(command: str, *, shell_independent: bool = False) -> str 
         return None
     if re.search(r"[$`;&{}()<>\r\n@]|--%", command):
         return "PowerShell expressions, scripts, redirection, expansion and command chains are not allowed"
-    token = r'''(?:"[^"\r\n]*"|'[^'\r\n]*'|[A-Za-z0-9_./:=,?*%+\\-]+)'''
     native_forms = (
         r"get-date(?: -format (?:o|s|u))?",
         r"get-service(?: -name [a-z0-9_.*?-]+)?",
@@ -352,7 +365,7 @@ def explain_powershell(command: str, *, shell_independent: bool = False) -> str 
     safe_projection = False
     for index, part in enumerate(command.split("|")):
         part = part.strip()
-        if not re.fullmatch(token + r"(?:\s+" + token + r")*", part):
+        if not re.fullmatch(_PS_TOKEN + r"(?:\s+" + _PS_TOKEN + r")*", part):
             return "PowerShell read commands require literal arguments in a supported shape"
         if any(re.fullmatch(form, part, re.IGNORECASE) for form in native_forms):
             if index and not part.lower().startswith(("select-object ", "convertto-json")):
@@ -366,7 +379,7 @@ def explain_powershell(command: str, *, shell_independent: bool = False) -> str 
             continue
         if index:
             return "PowerShell pipelines may end only in the supported output filters"
-        words = re.findall(token, part)
+        words = re.findall(_PS_TOKEN, part)
         words = [word[1:-1] if word.startswith(('"', "'")) else word for word in words]
         binary = words[0].lower()
         if binary.endswith(".exe"):
@@ -499,9 +512,17 @@ _GIT_LIST_LIKE = {
         }),
     },
 }
-# `git config` writes whenever it is not explicitly reading, so require a read flag.
+# `git config` writes whenever it is not explicitly reading, so require a read flag before `--`
+# (and never as the value of a preceding option like `-f --get`, or alongside any write flag).
 _GIT_CONFIG_READ = frozenset({
     "--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l",
+})
+_GIT_CONFIG_WRITE = frozenset({
+    "-e", "--edit", "--add", "--replace-all", "--unset", "--unset-all",
+    "--rename-section", "--remove-section", "--set", "--set-all",
+})
+_GIT_CONFIG_WITH_VALUE = frozenset({
+    "-f", "--file", "--blob", "--type", "--default", "--expiry-date",
 })
 # git's own global options, permitted between `git` and the subcommand. `-c key=val` is NOT here:
 # it injects config into the command's execution, which is a lever we have no need to hand over.
@@ -596,21 +617,15 @@ _CODE_RUNNERS = frozenset({
 })
 
 
-def _allow() -> NoReturn:
-    """Positively assert ALLOW (no stdout, distinctive exit code) and stop."""
-    sys.exit(EXIT_ALLOW)
-
-
-def _deny(reason: str) -> NoReturn:
-    """Emit the deny decision on stdout and assert DENY via the exit code."""
-    print(json.dumps({
+def _deny_payload(reason: str) -> str:
+    """Format the PreToolUse deny JSON envelope."""
+    return json.dumps({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
             "permissionDecisionReason": reason,
         }
-    }))
-    sys.exit(EXIT_DENY)
+    })
 
 
 def _split_segments(tokens: list[str]) -> list[list[str]]:
@@ -717,8 +732,8 @@ def _date_reason(args: list[str]) -> str | None:
     return None
 
 
-def _git_allowed(args: list[str]) -> bool:
-    # Step over git's global options to find the subcommand.
+def _git_subcommand(args: list[str]) -> tuple[str, list[str]] | None:
+    """Step over allowed global git options and return `(subcommand, rest)`, or None if denied."""
     index = 0
     while index < len(args) and args[index].startswith("-"):
         option = args[index]
@@ -728,10 +743,38 @@ def _git_allowed(args: list[str]) -> bool:
         elif option in _GIT_GLOBAL_BARE:
             index += 1
         else:
-            return False  # includes `-c key=val`
+            return None  # includes `-c key=val`
     if index >= len(args):
+        return None
+    return args[index], args[index + 1:]
+
+
+def _git_config_allowed(rest: list[str]) -> bool:
+    before_dd = rest[: rest.index("--")] if "--" in rest else rest
+    saw_read = False
+    index = 0
+    while index < len(before_dd):
+        token = before_dd[index]
+        if not token.startswith("-"):
+            index += 1
+            continue
+        base = token.split("=", 1)[0]
+        if base in _GIT_CONFIG_WRITE or _short_cluster_has(token, frozenset({"e"})):
+            return False
+        if base in _GIT_CONFIG_WITH_VALUE:
+            index += 1 if "=" in token else 2
+            continue
+        if base in _GIT_CONFIG_READ:
+            saw_read = True
+        index += 1
+    return saw_read
+
+
+def _git_allowed(args: list[str]) -> bool:
+    parsed = _git_subcommand(args)
+    if parsed is None:
         return False
-    subcommand, rest = args[index], args[index + 1:]
+    subcommand, rest = parsed
 
     if subcommand in _GIT_READ:
         # Even a read subcommand can escape read-only WITHOUT a shell redirect: `--output=<file>` /
@@ -742,21 +785,29 @@ def _git_allowed(args: list[str]) -> bool:
         )
 
     if subcommand in _GIT_READ_VERBS:
-        verbs = _positionals(rest)
-        return bool(verbs) and verbs[0] in _GIT_READ_VERBS[subcommand]
+        # Require the read verb in real subcommand position (before `--`, never after an option
+        # whose value could disguise a write like `git stash -m list` or `git notes --ref list add`).
+        before_dd = rest[: rest.index("--")] if "--" in rest else rest
+        index = 0
+        if subcommand == "notes":
+            while index < len(before_dd) and before_dd[index].startswith("--ref="):
+                index += 1
+        return index < len(before_dd) and before_dd[index] in _GIT_READ_VERBS[subcommand]
 
     if subcommand == "config":
-        return any(arg.split("=", 1)[0] in _GIT_CONFIG_READ for arg in rest)
+        return _git_config_allowed(rest)
 
     if subcommand in _GIT_LIST_LIKE:
         flags = _GIT_LIST_LIKE[subcommand]
-        present = _git_flag_names(rest)
+        has_dd = "--" in rest
+        before_dd = rest[: rest.index("--")] if has_dd else rest
+        after_dd = rest[rest.index("--") + 1:] if has_dd else []
+        present = _git_flag_names(before_dd)
         if present & flags["write"]:
             return False
-        # A positional is a CREATE unless a list-mode flag reframes it as a pattern. Note the
-        # direction: we require a known-safe flag to permit the positional, rather than trying to
-        # enumerate the modifiers that are unsafe — an unknown flag therefore denies.
-        if _positionals(rest) and not (present & flags["list_mode"]):
+        # A positional is a CREATE unless a list-mode flag before `--` reframes it as a pattern.
+        # Anything after `--` is positional too; unknown flags fall through and deny.
+        if (_positionals(before_dd) or after_dd) and not (present & flags["list_mode"]):
             return False
         return True
 
@@ -991,8 +1042,7 @@ def _line_reason(line: str) -> str | None:
 def explain(command: str) -> str | None:
     """None if `command` is entirely allowed reads; otherwise the specific rule that denies it.
 
-    No rule is agent-specific since `observability-engineer` left the roster, so no agent is
-    passed; a future per-agent extra would add that parameter back with its first rule.
+    Shared read-only classifier; `principal-engineer` applies `_principal_engineer_reason()` on top.
     """
     if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", command):
         return "Bash commands may not contain control characters other than tab and newline"
@@ -1030,19 +1080,10 @@ _GIT_LOG_DIFF_FLAGS = frozenset({
 
 def _principal_git_patch_reason(args: list[str]) -> str | None:
     """Require --no-ext-diff and --no-textconv on diff/patch reads for principal-engineer."""
-    index = 0
-    while index < len(args) and args[index].startswith("-"):
-        option = args[index]
-        base = option.split("=", 1)[0]
-        if base in _GIT_GLOBAL_WITH_VALUE:
-            index += 1 if "=" in option else 2
-        elif option in _GIT_GLOBAL_BARE:
-            index += 1
-        else:
-            return None
-    if index >= len(args):
+    parsed = _git_subcommand(args)
+    if parsed is None:
         return None
-    subcommand, rest = args[index], args[index + 1:]
+    subcommand, rest = parsed
     before_dd = rest[: rest.index("--")] if "--" in rest else rest
     flags = _git_flag_names(before_dd)
     if flags & {"--ext-diff", "--textconv"}:
@@ -1073,10 +1114,9 @@ def _principal_engineer_reason(command: str, *, powershell: bool = False) -> str
                 "pipelines (`|`) are not permitted for principal-engineer in PowerShell; "
                 "run one literal `git` or `gh` command"
             )
-        ps_token = r'''(?:"[^"\r\n]*"|'[^'\r\n]*'|[A-Za-z0-9_./:=,?*%+\\-]+)'''
         words = [
             w[1:-1] if w.startswith(('"', "'")) else w
-            for w in re.findall(ps_token, command.strip())
+            for w in re.findall(_PS_TOKEN, command.strip())
         ]
         if not words:
             return None
@@ -1090,11 +1130,10 @@ def _principal_engineer_reason(command: str, *, powershell: bool = False) -> str
     for line in command.split("\n"):
         if not line.strip(" \t"):
             continue
-        cleaned = _READ_REDIRECT.sub(
-            lambda match: "" if match.group("redirect") else match.group(), line
-        )
+        if any(match.group("redirect") for match in _READ_REDIRECT.finditer(line)):
+            return "redirections are not permitted for principal-engineer"
         try:
-            tokens = _tokenize(cleaned, comments=False)
+            tokens = _tokenize(line, comments=False)
         except ValueError:
             return "unbalanced quotes — the guard cannot parse the command"
         for segment in _split_segments(tokens):
@@ -1133,10 +1172,7 @@ def copilot_read_allowed(command: str) -> bool:
     # Bash pipeline, so `date -u; rm -rf /` dies on the second segment rather than riding in.
     if not tokens or tokens[0] not in _COPILOT_POSIX_READERS:
         return False
-    # `dig` is admitted only in the advertised flagless `dig <name>` shape. Bash's allowlist takes
-    # `dig` from _SIMPLE_READERS and accepts its flags, which includes the batch-file form
-    # `dig -f <path>` -- a file whose every line leaves as a DNS query. That is a pre-existing
-    # Bash-path property, not one this narrower entry point needs to reproduce.
+    # `dig` is admitted in Copilot mode only in the advertised flagless `dig <name>` shape.
     if tokens[0] == "dig" and any(token.startswith("-") for token in tokens[1:]):
         return False
     return explain(stripped) is None
@@ -1180,7 +1216,7 @@ def _strip_substitution(token: str) -> str:
 
 
 def _executable_name(token: str) -> str:
-    """A command word reduced to its basename: `/usr/local/bin/cf` and `./cf` are both `cf`.
+    """A command word reduced to a lowercased stem: `/usr/local/bin/cf`, `CF`, and `cf.exe` are `cf`.
 
     Applied ONLY to the token being tested as the executable, never to the arguments after it.
     Basenaming everything would make `rg cf docs/env` look like `cf env` — a search turned into a
@@ -1189,7 +1225,7 @@ def _executable_name(token: str) -> str:
     word = _strip_substitution(token)
     for separator in ("/", "\\"):
         word = word.rpartition(separator)[2] or word
-    return word
+    return word.lower().removesuffix(".exe")
 
 
 def _assignment_prefix(segment: list[str]) -> list[str]:
@@ -1285,26 +1321,21 @@ def credential_reason(command: str) -> str | None:
     return None
 
 
-def main() -> None:
-    try:
-        # Read raw bytes and decode with utf-8-sig so a leading BOM (which some Windows shells
-        # and pipes prepend) is stripped reliably, regardless of the locale encoding.
-        raw = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
-        data = json.loads(raw) if raw.strip() else {}
-    except Exception:
-        # Never vouch for input you could not read. _allow() here (the old behavior) positively
-        # certified a truncated GUARDED payload as safe — GOV-001. Exit indeterminate so the hook
-        # falls through to its blanket deny instead. See the EXIT_INDETERMINATE comment.
-        sys.exit(EXIT_INDETERMINATE)
-    if not isinstance(data, dict):
-        # Parseable JSON that is not the documented dict envelope (e.g. a bare list) is equally
-        # unreadable to the scoping logic below — before this check it crashed on `.get` and only
-        # failed safe by accident of the hook treating a traceback's exit 1 as not-its-guard.
-        sys.exit(EXIT_INDETERMINATE)
+def _parse_cli_flags(argv: list[str]) -> tuple[bool, str | None] | None:
+    """Return `(copilot, copilot_agent)` or None for unsupported CLI flags."""
+    if not argv:
+        return False, None
+    if argv == ["--copilot"]:
+        return True, None
+    if len(argv) == 3 and argv[0] == "--copilot" and argv[1] == "--agent" and argv[2] in GUARDED_AGENTS:
+        return True, argv[2]
+    return None
 
-    copilot = sys.argv[1:] == ["--copilot"]
-    if sys.argv[1:] and not copilot:
-        sys.exit(EXIT_INDETERMINATE)
+
+def decide(data: object, *, copilot: bool = False, copilot_agent: str | None = None) -> tuple[int, str]:
+    """Classify one parsed PreToolUse payload into `(exit_code, stdout_json)`."""
+    if not isinstance(data, dict):
+        return EXIT_INDETERMINATE, ""
     tool_name = data.get("tool_name")
     agent = data.get("agent_type")
     tool_input = data.get("tool_input")
@@ -1316,18 +1347,20 @@ def main() -> None:
     # agent" and was allowed — a silent disarm if the undocumented field ever changes shape.
     if not (isinstance(tool_input, dict) and isinstance(tool_name, str | None)
             and isinstance(agent, str | None)):
-        sys.exit(EXIT_INDETERMINATE)
+        return EXIT_INDETERMINATE, ""
     if copilot:
-        # This entry point is attached to sre-assistant's own VS Code agent hook. It must not
-        # depend on Claude's undocumented agent_type field, nor be installed session-wide.
+        # Attached to a guarded agent's own VS Code hook; does not depend on Claude's undocumented
+        # agent_type field, nor is it installed session-wide. An explicit `--agent` flag binds
+        # per-agent narrowing (such as principal-engineer) when VS Code omits `agent_type`.
+        effective_agent = copilot_agent if copilot_agent is not None else agent
         terminals = {"run_in_terminal", "runTerminalCommand", "runInTerminal", "execute/runInTerminal"}
         if tool_name in terminals or "command" in tool_input:
             command = tool_input.get("command")
             if not isinstance(command, str) or not command.strip():
-                sys.exit(EXIT_INDETERMINATE)
+                return EXIT_INDETERMINATE, ""
             credential = credential_reason(command)
             if credential is not None:
-                _deny(
+                return EXIT_DENY, _deny_payload(
                     f"Blocked by the fleet credential rule: {credential}. Ask the human owner to "
                     "run it and paste a sanitized excerpt; never route a live credential through "
                     "an agent's context."
@@ -1337,19 +1370,20 @@ def main() -> None:
             reason = explain_powershell(command, shell_independent=True)
             if reason is not None and copilot_read_allowed(command):
                 reason = None
-            if reason is None and agent in _PRINCIPAL_ENGINEER_AGENTS:
+            if reason is None and effective_agent in _PRINCIPAL_ENGINEER_AGENTS:
                 reason = _principal_engineer_reason(command, powershell=True)
             if reason:
-                if agent in _PRINCIPAL_ENGINEER_AGENTS:
-                    _deny(f"Blocked by the read-only agent allowlist guard: {reason}. {_PRINCIPAL_ENGINEER_GUIDANCE}")
-                _deny("Blocked by the SRE command guard: " + reason)
-        _allow()
+                if effective_agent in _PRINCIPAL_ENGINEER_AGENTS:
+                    return EXIT_DENY, _deny_payload(
+                        f"Blocked by the read-only agent allowlist guard: {reason}. {_PRINCIPAL_ENGINEER_GUIDANCE}"
+                    )
+                return EXIT_DENY, _deny_payload("Blocked by the SRE command guard: " + reason)
+        return EXIT_ALLOW, ""
     if tool_name not in {"Bash", "PowerShell"}:
-        _allow()
+        return EXIT_ALLOW, ""
 
     # The plugin hook is session-wide, so scope here before inspecting the command. The main loop
-    # carries NO `agent_type`
-    # key, so the user's own Bash exits here and is never inspected.
+    # carries NO `agent_type` key, so the user's own Bash exits here and is never inspected.
     command = tool_input.get("command")
     if command is None:
         command = ""  # an absent command is nothing to run
@@ -1357,7 +1391,7 @@ def main() -> None:
         # Every lane inspected below reads the command as text, the guarded one included (it is a
         # fleet lane). A number, list or object is not a command the guard can vouch for: a truthy
         # one used to crash with exit 1, and a falsy one read as empty and was allowed.
-        sys.exit(EXIT_INDETERMINATE)
+        return EXIT_INDETERMINATE, ""
 
     # Fleet-wide first: every roster lane, not only the guarded one. The main loop is still
     # exempt — this rule is addressed to the fleet's agents, and denying a human's own
@@ -1365,7 +1399,7 @@ def main() -> None:
     if agent in FLEET_AGENTS:
         credential = credential_reason(command)
         if credential is not None:
-            _deny(
+            return EXIT_DENY, _deny_payload(
                 f"Blocked by the fleet credential rule: {credential}. Ask the human owner to "
                 "run it and paste a sanitized excerpt; never route a live credential through "
                 "an agent's context."
@@ -1373,8 +1407,7 @@ def main() -> None:
 
     if agent not in GUARDED_AGENTS:
         # Contract canary. `agent_type` is undocumented. If it is renamed upstream, every payload
-        # starts looking like the main loop and the guard would quietly stop guarding — precisely
-        # the silent-disarm class of bug this fleet hardened against in validate_fleet.py. So when
+        # starts looking like the main loop and the guard would quietly stop guarding. So when
         # the payload still identifies a guarded agent under some OTHER key, yet no `agent_type`
         # did, treat the contract as broken and fail CLOSED.
         #
@@ -1385,26 +1418,10 @@ def main() -> None:
         #   * only keys whose NAME contains "agent" are consulted, and only for exact GUARDED
         #     values, so `cwd`/`transcript_path` — which could legitimately contain an agent's name
         #     as a directory component — can never trip it.
-        # Residual: a rename of the identity key itself to a name without "agent" in it is not
-        # caught here. This fleet ships no automated probe for it; it is caught only by re-probing
-        # the live PreToolUse payload shape after a Claude Code upgrade, the manual step the
-        # SCOPING CONTRACT note at the top of this file requires. test_hook_wiring.py exercises the
-        # payload shapes we know, but a genuinely new key name is an upstream contract change no
-        # offline test can anticipate.
-        # Second canary, same silent-disarm class on a different axis: the PLUGIN can be renamed
-        # under us. `agent_type` still arrives, still namespaced, but with a namespace PLUGIN_NAME
-        # no longer spells — so the exact-match above misses and the `agent is None` canary below
-        # never fires, because `agent_type` is present. The guard would hand `sre-assistant`
-        # unguarded Bash while looking perfectly healthy. A namespaced
-        # payload whose BARE name is guarded is unambiguously one of our agents under a moved
-        # namespace, so deny and say which constant to fix.
-        #
-        # Trade-off, accepted deliberately: an unrelated plugin shipping its own agent named `sre-assistant`
-        # is denied too. That is over-reach, but it is loud, self-explanatory, and one constant
-        # away from resolution — whereas the alternative is this fleet's read-only boundary
-        # disappearing silently on a rename.
+        # Second canary, same silent-disarm class on a different axis: a namespaced payload whose
+        # BARE name is guarded is unambiguously one of our agents under a moved namespace.
         if isinstance(agent, str) and ":" in agent and agent.rsplit(":", 1)[-1] in GUARDED_AGENT_NAMES:
-            _deny(
+            return EXIT_DENY, _deny_payload(
                 f"Blocked: the read-only guard saw a guarded agent under an unrecognized plugin "
                 f"namespace ({agent!r}), but PLUGIN_NAME in scripts/readonly-guard.py is still "
                 f"{PLUGIN_NAME!r}. The plugin was most likely renamed without updating the guard. "
@@ -1416,14 +1433,14 @@ def main() -> None:
             for key, value in data.items()
             if key != "tool_input"
         ):
-            _deny(
+            return EXIT_DENY, _deny_payload(
                 "Blocked: the read-only guard could not identify the calling agent. The PreToolUse "
                 "payload named a guarded agent but carried no 'agent_type' field, so the hook payload "
                 "contract has changed. The guard fails closed rather than silently stop guarding. "
                 "Re-probe the payload shape after the CLI upgrade and update GUARDED_AGENTS in "
                 "scripts/readonly-guard.py."
             )
-        _allow()
+        return EXIT_ALLOW, ""
 
     is_ps = tool_name == "PowerShell"
     reason = explain_powershell(command) if is_ps else explain(command)
@@ -1431,8 +1448,28 @@ def main() -> None:
         reason = _principal_engineer_reason(command, powershell=is_ps)
     if reason is not None:
         guidance = _PRINCIPAL_ENGINEER_GUIDANCE if agent in _PRINCIPAL_ENGINEER_AGENTS else _GUIDANCE
-        _deny(f"Blocked by the read-only agent allowlist guard: {reason}. {guidance}")
-    _allow()
+        return EXIT_DENY, _deny_payload(f"Blocked by the read-only agent allowlist guard: {reason}. {guidance}")
+    return EXIT_ALLOW, ""
+
+
+def main() -> None:
+    try:
+        # Read raw bytes and decode with utf-8-sig so a leading BOM (which some Windows shells
+        # and pipes prepend) is stripped reliably, regardless of the locale encoding.
+        raw = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
+        data = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        # Never vouch for input you could not read. Exit indeterminate so the hook falls through
+        # to its blanket deny instead. See the EXIT_INDETERMINATE comment.
+        sys.exit(EXIT_INDETERMINATE)
+    flags = _parse_cli_flags(sys.argv[1:])
+    if flags is None:
+        sys.exit(EXIT_INDETERMINATE)
+    copilot, copilot_agent = flags
+    code, payload = decide(data, copilot=copilot, copilot_agent=copilot_agent)
+    if payload:
+        print(payload)
+    sys.exit(code)
 
 
 if __name__ == "__main__":

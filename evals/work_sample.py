@@ -48,7 +48,7 @@ def pilot_digest() -> str:
             "probe/fingerprints.py",
             "probe/tracing.py",
             "probe/constants.py",
-            "swebench_adapter/windows_job.py",
+            "probe/windows_job.py",
         )
     )
     for path in sorted(sources):

@@ -10,7 +10,7 @@ Use these tickets to decide whether an instruction change improves work you dele
 
 ## Exercise a case offline
 
-From the repository root, use Python 3.14 or newer. Each `prepare` or `run` destination must be new. The case preparation command uses the standard library. For the full test command install the eval group with `uv sync --locked --group evals` and use its interpreter.
+From the repository root, use Python 3.14 or newer. Each `prepare` or `run` destination must be new. The case preparation command uses the standard library, and the offline test suite runs in the default locked environment (`uv sync --locked`).
 
 ```sh
 python evals/work_sample.py describe
@@ -25,7 +25,7 @@ To try the second CLI ticket by hand, prepare `job-report`, implement it, and ru
 
 ## Run against a fleet revision
 
-Use the locked eval environment (`uv sync --locked --group evals`) and its Python. Select a model your account can access. The examples below make provider calls. Set an approved run budget before launching. The host receives synthetic workspaces and selected fleet guidance; keep raw output in the ignored `.eval-runs/` directory.
+Use the default locked environment (`uv sync --locked`) and its Python. Select a model your account can access. The examples below make provider calls. Set an approved run budget before launching. The host receives synthetic workspaces and selected fleet guidance; keep raw output in the ignored `.eval-runs/` directory.
 
 ```sh
 python evals/work_sample.py run --host claude --auth api-key --case all --model claude-sonnet-5-5 --max-invocation-usd 0.75 --plugin-root . --out .eval-runs/baseline

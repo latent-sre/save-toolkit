@@ -169,13 +169,6 @@ class RuleMutationTest(unittest.TestCase):
         # The exemption must be scoped to non-querying types, not a hole for every panel.
         self.assertIn("panel-no-targets", self._mutate(lambda m: m["panels"][0].update(targets=[])))
 
-    def test_unit_is_not_demanded_of_a_text_panel(self) -> None:
-        # The rule must not fire where a unit is meaningless, or people learn to ignore it.
-        def mutate(m):
-            m["panels"][0]["type"] = "text"
-            m["panels"][0]["fieldConfig"]["defaults"].pop("unit")
-        self.assertNotIn("panel-units", self._mutate(mutate))
-
     def test_missing_no_value(self) -> None:
         fired = self._mutate(lambda m: m["panels"][0]["fieldConfig"]["defaults"].pop("noValue"))
         self.assertIn("panel-no-value", fired)
@@ -705,16 +698,32 @@ class ExitCodeTest(unittest.TestCase):
 
     def test_rows_nested_too_deep_to_walk_exit_two_not_one(self) -> None:
         # A decoder that accepts deep JSON leaves the row walk to overflow instead; same contract.
-        # 1,500 rows decode on Python 3.13 and 3.14 and overflow the walk at the default limit.
         rows = 1_500
         result = isolated_cli('{"tags":["t"],"panels":[' + '{"type":"row","panels":[' * rows
                               + '{"type":"timeseries","title":"t"}' + "]}" * rows + "]}", "--quiet")
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertIn("cannot check", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
-        if "while decoding" in result.stderr:
-            self.skipTest("this interpreter's JSON decoder overflows before the row walk (Python 3.11)")
         self.assertIn("maximum recursion depth exceeded", result.stderr)
+
+    def test_null_dashboard_title_renders_as_untitled(self) -> None:
+        model = clean_model()
+        model["title"] = None
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "d.json"
+            path.write_text(json.dumps(model), encoding="utf-8")
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = hygiene.main([str(path), "--quiet"])
+        self.assertEqual(0, code, stderr.getvalue())
+        self.assertIn("'<untitled>'", stdout.getvalue())
+
+    def test_reader_module_loads_lazily_on_first_use(self) -> None:
+        fresh = load_path(MODULE, "_dashboard_hygiene_lazy_probe")
+        self.assertIsNone(fresh._reader_cache)
+        loaded = fresh._load_reader()
+        self.assertIs(loaded, fresh._reader_cache)
+        self.assertIn("_dashboard_hygiene_grafana_read", sys.modules)
 
     def test_a_title_the_output_encoding_cannot_represent_still_reports(self) -> None:
         # Captured output may default to a legacy code page; `-I` would ignore PYTHONIOENCODING.

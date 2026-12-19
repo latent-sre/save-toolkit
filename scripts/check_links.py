@@ -5,8 +5,6 @@ The authored plugin sources live at root-level skills/ and commands/. Generated
 host adapters are consequences and are checked separately by the adapter generator.
 """
 
-from __future__ import annotations
-
 import argparse
 import codecs
 import contextlib
@@ -46,28 +44,10 @@ SELF_SKILL_PATH_RE = re.compile(
 )
 # Documents whose links must RESOLVE, checked for nothing else.
 #
-# Scope is every document a dead pointer can be REPAIRED in: the root guides, the roadmap, the live
-# reference contracts. These were checked by nothing, and a dead pointer in any of them sends
-# someone looking for authority to a file that is not there.
-#
-# Repairability is the whole selection rule, and it is why docs/decisions/ is NOT here. An accepted
-# ADR is append-only (commands/adr.md): it changes only through a successor or its decision owner's
-# dated amendment, never a routine link repair. Gating a file the rules forbid repairing turns every
-# retention pass into a red gate with no legal fix -- 14 such links did exactly that on 2026-09-02. CONTRIBUTING's retention
-# policy is that an evidence packet is kept only while something cites it -- but citation used to be
-# unenforced: a packet could sit uncited indefinitely and nothing failed. `_check_uncited_review_packets`
-# below makes citation a gate: an uncited packet under docs/reviews/ now fails Gate A directly,
-# rather than waiting on a human retention pass. A record citing a removed packet is that policy
-# working. Recover any removed packet from git.
-#
-# docs/reviews/ stays: retained packets cite each other, and a retention pass that keeps a packet
-# while deleting one it cites leaves an active item's evidence chain ending at a missing file, and
-# did -- six such links survived a green `check_links` because this directory was not read. Unlike
-# an ADR, a retained packet may be edited or dropped, so a red here has a legal fix.
-#
-# Only resolvability is asserted. The skill rules applied elsewhere in this file (owned-root
-# containment, code-span pointers must be Markdown links) are conventions for skill bundles; docs
-# legitimately link across the whole repository and cite scripts inline.
+# Scope is every live document where a dead pointer can be repaired: the root guides, the roadmap,
+# retained reviews, and active reference docs. Only resolvability and Markdown heading anchors are
+# asserted; skill-bundle conventions (owned-root containment, code-span link checks) apply only
+# inside skills/ and commands/.
 LIVE_DOC_ROOTS = (
     "README.md",
     "CONTRIBUTING.md",
@@ -75,11 +55,6 @@ LIVE_DOC_ROOTS = (
     "CLAUDE.md",
     "CHANGELOG.md",
     "evals/README.md",
-    # These two moved under sandbox/ on 2026-09-02. A LIVE_DOC_ROOTS entry naming a path that no
-    # longer exists is skipped by the is_file() filter below -- silently, so the gate reports
-    # coverage it is not providing. Any rename here has to land in the same commit as the move.
-    "sandbox/graph-sandbox/AGENTS.md",
-    "sandbox/graph-sandbox/contract.md",
     ".github/pull_request_template.md",
     ".github/copilot-instructions.md",
     "commands/adr.md",
@@ -325,7 +300,7 @@ def _anchor_failure(source: Path, raw: str, where: str) -> str | None:
         anchors = _heading_anchors(destination)
     except (OSError, UnicodeError) as exc:
         return f"{where}: cannot read anchor target '{target}': {exc}"
-    if unquote(fragment) in anchors:
+    if fragment in anchors:
         return None
     return f"{where}: dead anchor '{target}'"
 
@@ -362,9 +337,10 @@ def _check_self_skill_pointer(path: Path, text: str, skill_root: Path) -> list[s
 def _check_markdown(path: Path, text: str, owned_root: Path) -> list[str]:
     failures = []
     visible = _strip_fences(text)
-    without_links = LINK_RE.sub("", visible)
+    # Preserve newlines when masking Markdown links so match.start() stays on the original line.
+    without_links = LINK_RE.sub(lambda match: "\n" * match.group(0).count("\n"), visible)
     for match in CODE_PATH_RE.finditer(without_links):
-        line = visible[: match.start()].count("\n") + 1
+        line = without_links[: match.start()].count("\n") + 1
         failures.append(
             f"{path.as_posix()}:{line}: code-span pointer must be a Markdown link: {match.group(1)}"
         )
@@ -455,7 +431,7 @@ def _check_direct_bundle_links(skill_path: Path, body: str, licenses: set[Path])
 
 def _read_skill_markdown(path: Path, skill_root: Path, licenses: set[Path]) -> str | None:
     """Read instruction text and readable asset templates; legal documents and opaque assets are data."""
-    if path in licenses or fleet_frontmatter.is_license_filename(path.name):
+    if path.resolve() in licenses or fleet_frontmatter.is_license_filename(path.name):
         path.read_bytes()
         return None
     if not path.is_relative_to(skill_root / "assets"):
@@ -601,14 +577,8 @@ def check(root: Path = ROOT) -> list[str]:
                         document, document_text, skill_path.parent
                     )
                 )
-    # Root guides and docs/. These were unchecked -- ~44 markdown files, including every citation in
-    # the rules index, which exists precisely to point a reader at a primary source. A dead pointer
-    # there sends someone looking for authority to a file that is not there.
-    #
-    # Historical documents are in scope on purpose: a superseded plan is still read, and this repo
-    # has already shipped a review pointing at a file the same round deleted. What is NOT in scope
-    # is cross-repo links, which `_check_markdown` already ignores. Fragments into a Markdown file,
-    # same-file anchors included, must name a heading there.
+    # Root guides, docs/, retained reviews, and evals/docs/. Relative links and Markdown anchors
+    # must resolve; external URLs are out of scope.
     failures.extend(_check_live_doc_links(root))
     command_root = root / "commands"
     if command_root.is_dir():

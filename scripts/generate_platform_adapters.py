@@ -4,8 +4,6 @@
 Workspace projections are committed and checked byte-for-byte.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
@@ -206,10 +204,12 @@ def render_copilot_agent(source: Path, *, command_preview: bool = False) -> str:
         # Agent frontmatter hooks do not get plugin-hook root substitution in VS Code 1.138.
         # This locally exported profile is bound to this checkout/install on the execution host.
         guard_dir = (source.resolve().parents[1] / "scripts").as_posix()
+        agent_sh = f" --agent {name}" if name != "sre-assistant" else ""
+        agent_ps = f" -Agent {name}" if name != "sre-assistant" else ""
         scoped_hooks = {"PreToolUse": [{
             "type": "command",
-            "command": 'sh "$SAVE_TOOLKIT_GUARD_DIR/readonly-guard-copilot-hook.sh"',
-            "windows": '& "$env:SAVE_TOOLKIT_GUARD_DIR/readonly-guard-hook.ps1" -Copilot',
+            "command": f'sh "$SAVE_TOOLKIT_GUARD_DIR/readonly-guard-copilot-hook.sh"{agent_sh}',
+            "windows": f'& "$env:SAVE_TOOLKIT_GUARD_DIR/readonly-guard-hook.ps1" -Copilot{agent_ps}',
             "env": {"SAVE_TOOLKIT_GUARD_DIR": guard_dir},
             "timeout": 15,
         }]}
@@ -407,12 +407,17 @@ def validate_platform_contracts(root: Path) -> list[str]:
             for item in powershell.get("hooks", [])
         ):
             failures.append("hooks/hooks.json: PowerShell requires its native guard handler")
-        command = hook["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        for token in ("${CLAUDE_PLUGIN_ROOT}", "readonly-guard.py", "python3 python py"):
-            if token not in command:
-                failures.append(f"hooks/hooks.json: command is missing {token!r}")
-        if 'case "$IN"' in command:
-            failures.append("hooks/hooks.json: raw-JSON prefilter bypasses the Python identity canary")
+        bash = next((entry for entry in hook["hooks"]["PreToolUse"]
+                     if entry.get("matcher") == "Bash"), None)
+        if bash is None or not bash.get("hooks"):
+            failures.append("hooks/hooks.json: Bash requires its guard handler")
+        else:
+            command = bash["hooks"][0]["command"]
+            for token in ("${CLAUDE_PLUGIN_ROOT}", "readonly-guard.py", "python3 python py"):
+                if token not in command:
+                    failures.append(f"hooks/hooks.json: command is missing {token!r}")
+            if 'case "$IN"' in command:
+                failures.append("hooks/hooks.json: raw-JSON prefilter bypasses the Python identity canary")
     except (OSError, json.JSONDecodeError, KeyError, IndexError, TypeError, ValueError) as exc:
         failures.append(f"hooks/hooks.json: invalid hook contract: {exc}")
     return failures
@@ -426,7 +431,12 @@ def _retired_generated_root_failures(root: Path) -> list[str]:
     ]
 
 
-def _gitattributes_failures(root: Path) -> list[str]:
+def _gitattributes_failures(
+    root: Path,
+    *,
+    generated: set[Path] | None = None,
+    expected: dict[Path, bytes] | None = None,
+) -> list[str]:
     """The companion the byte gate needs: it cannot catch a .gitattributes regression itself.
 
     Removing an `eol=lf` rule passes on every machine whose files are already LF; only a fresh
@@ -440,11 +450,11 @@ def _gitattributes_failures(root: Path) -> list[str]:
     for pattern in GITATTRIBUTES_REQUIRED_EOL:
         if not re.search(rf"(?m)^{re.escape(pattern)}\s+.*\beol=lf\b", text):
             failures.append(f".gitattributes: missing 'text eol=lf' rule for {pattern}")
-    try:
-        generated = _actual_generated_files(root)  # reuse the one walk + link/reparse guard
-    except (OSError, ValueError):
-        return failures  # a tree-integrity problem is validate_generated_outputs' to report
-    expected: dict[Path, bytes] | None = None
+    if generated is None:
+        try:
+            generated = _actual_generated_files(root)  # reuse the one walk + link/reparse guard
+        except (OSError, ValueError):
+            return failures  # a tree-integrity problem is validate_generated_outputs' to report
     for relative in sorted(generated):
         if relative.suffix.lower() not in LF_TEXT_SUFFIXES:
             continue
@@ -476,15 +486,22 @@ def _generated_tree_failures(root: Path) -> list[str]:
     """Shared tree policy for platform validation and the adapter CLI's post-write check."""
     # The CLI once omitted retired roots and printed PASS over stale host-loadable content.
     # Git ignores those roots, so neither caller may rely on Git to detect them.
+    resolved = root.resolve()
+    expected = expected_outputs(root)
+    actual = _actual_generated_files(resolved)
+    output_failures: list[str] = []
+    for path in sorted(set(expected) - actual):
+        output_failures.append(f"{path.as_posix()}: generated output is missing; run adapter generator --write")
+    for path in sorted(actual - set(expected)):
+        output_failures.append(f"{path.as_posix()}: stale generated output")
+    for relative in sorted(set(expected) & actual):
+        if (root / relative).read_bytes() != expected[relative]:
+            output_failures.append(f"{relative.as_posix()}: generated output drift")
     return (
-        validate_generated_outputs(root)
+        output_failures
         + _retired_generated_root_failures(root)
-        + _gitattributes_failures(root)
+        + _gitattributes_failures(root, generated=actual, expected=expected)
     )
-
-
-def validate_platform_support(root: Path) -> list[str]:
-    return validate_platform_contracts(root) + _generated_tree_failures(root)
 
 
 def write_generated_outputs(root: Path) -> int:

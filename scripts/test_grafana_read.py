@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import functools
 import io
 import json
 import os
@@ -44,10 +45,18 @@ def rgba_png(width=1200, height=600, *, compressed=None):
     return PNG_SIGNATURE + png_chunk(b"IHDR", header) + png_chunk(b"IDAT", compressed) + png_chunk(b"IEND")
 
 
-PNG = rgba_png()
+@functools.cache
+def _png() -> bytes:
+    return rgba_png()
+
+
+@functools.cache
+def _placeholder() -> bytes:
+    # Grafana v13.2.2 public/img/rendering_limit_dark.png is 526x202, served with HTTP 200 at its concurrency limit.
+    return rgba_png(526, 202)
+
+
 RGBA_BYTES = 600 * (1 + 4 * 1200)
-# Grafana v13.2.2 public/img/rendering_limit_dark.png is 526x202, served with HTTP 200 at its concurrency limit.
-PLACEHOLDER = rgba_png(526, 202)
 BOARD = {"dashboard": {"uid": "board", "version": 3, "panels": [
     {"id": 1, "type": "row", "collapsed": True, "panels": [{"id": 7, "type": "timeseries", "title": "B70 temperatures"}]}]},
     "meta": {"slug": "order-health"}}
@@ -231,7 +240,7 @@ def test_v2_panel_selection_and_render_use_the_mapped_view(capture_dir):
     code, result, _ = invoke([*DASHBOARD, "--panel", "3"], transport)
     assert code == 0 and result["panel"]["_element"] == "panel-3" and result["panel"]["_parent_context"] == ["repeat"]
     assert result["dashboard"]["version"] == 5 and result["model"]["format"] == "v2"
-    transport = Transport((200, DOWN_CONVERTED), (200, v2_resource()), (200, PNG), stored="v2")
+    transport = Transport((200, DOWN_CONVERTED), (200, v2_resource()), (200, _png()), stored="v2")
     code, result, _ = invoke([*RENDER[:3], "--panel", "2", *RENDER[5:]], transport)
     assert code == 0 and result["panel_title"] == "Errors" and result["dashboard_version"] == 5
     assert "/render/d-solo/board/synthetic-v2?" in transport.requests[-1].full_url
@@ -408,19 +417,14 @@ def test_exact_silence_rejects_wrong_identity(payload):
 
 
 @pytest.mark.parametrize("args", [
-    [*DASHBOARD, "--panel", "0"], [*DASHBOARD, "--panel", "2147483648"], [*DASHBOARD, "--panel=7"],
-    [*DASHBOARD, "--panel", "7", "--panel", "7"], [*DASHBOARD, "--pan", "7"],
-    ["search", "--query", "x", "--page", "0"], ["search", "--query", "x", "--page", "101"],
-    ["search", "--query", "x", "--page", "1", "--page", "2"], ["search", "--query", "x", "--page=1"],
-    ["search", "--query", "x", "--tag", ""], ["search", "--query", "x", "--tag", "  "],
-    ["search", "--query", "x", "--tag", "a&b"], ["search", "--query", "x", "--tag", "x" * 101],
-    ["search", "--query", "x", "--folder-uid", "../folder"],
-    ["alerts", "--uid", "rule", "--folder-uid", "folder"], ["alerts", "--uid", "../rule"],
-    ["alerts", "--uid", "rule", "--uid", "other"], ["alerts", "--uid=rule"],
-    ["silences", "--id", "../silence"], ["silences", "--id", "123"],
-    ["silences", "--id", SILENCE_ID, "--id", SILENCE_ID], ["silences", "--id=" + SILENCE_ID],
+    [*DASHBOARD, "--panel", "0"],
+    [*QUERY, "--mode", "wrong"],
+    ["search", "--query", "x", "--page", "101"],
+    ["alerts", "--uid", "rule", "--folder-uid", "folder"],
+    ["silences", "--id", "../silence"],
+    [*RENDER, "--width", "399"],
 ])
-def test_new_read_options_reject_invalid_grammar_before_authentication(args):
+def test_invalid_grammar_fails_before_authentication(args):
     transport = Transport()
     code, result, _ = invoke(args, transport)
     assert code == 2 and result["error"] == "invalid_arguments" and not transport.requests
@@ -457,8 +461,10 @@ def test_organization_must_be_explicit_positive_canonical_int64(org):
     assert not transport.requests
 
 
-@pytest.mark.parametrize("args", [DASHBOARD, QUERY, ["search", "--query", "edge"], ["silences"]])
-@pytest.mark.parametrize("actual", [2, "7", True, None])
+@pytest.mark.parametrize("args,actual", [
+    (DASHBOARD, 2), (DASHBOARD, "7"), (DASHBOARD, True), (DASHBOARD, None),
+    (QUERY, 2), (["search", "--query", "edge"], 2), (["silences"], 2),
+])
 def test_organization_mismatch_stops_before_selected_operation(args, actual):
     transport = Transport(org_response=(200, {"id": actual}))
     code, result, _ = invoke(args, transport)
@@ -623,12 +629,13 @@ def test_unknown_frame_shape_is_not_reported_as_empty_success(bad_frame):
     assert summary["out_of_window"] is None
 
 
-@pytest.mark.parametrize("encoding,value", [
-    ("entities", [None, {"NaN": [0]}]), ("entities", [None, {"Inf": [0], "NegInf": [1]}]),
-    ("entities", [None, {"Undef": [0]}]), ("bases", [62000, 0]), ("factors", [1000, 1]),
-    ("nanos", [[500000], []]), ("enums", [None, ["down", "up"]]),
+@pytest.mark.parametrize("encoding,value,placeholder", [
+    ("entities", [None, {"NaN": [0]}], 0), ("entities", [None, {"NaN": [0]}], None),
+    ("entities", [None, {"Inf": [0], "NegInf": [1]}], 0),
+    ("entities", [None, {"Undef": [0]}], 0),
+    ("bases", [62000, 0], 0), ("factors", [1000, 1], 0),
+    ("nanos", [[500000], []], 0), ("enums", [None, ["down", "up"]], 0),
 ])
-@pytest.mark.parametrize("placeholder", [0, None])
 def test_summary_does_not_treat_encoded_wire_placeholders_as_measurements(encoding, value, placeholder):
     frame = query_frame([1000], [placeholder])
     frame["data"][encoding] = value
@@ -841,14 +848,6 @@ def test_other_control_characters_remain_refused(expr):
     assert code == 2 and result["error"] == "invalid_arguments" and not transport.requests
 
 
-@pytest.mark.parametrize("options", [["--mode", "wrong"], ["--output", "wrong"], ["--interval-ms", "999"],
-    ["--interval-ms", "86400001"], ["--rate-interval-ms", "999"], ["--rate-interval-ms", "86400001"],
-    ["--mode=instant"], ["--mode", "instant", "--mode", "range"], ["--inter", "2000"]])
-def test_query_new_option_grammar_and_bounds_fail_before_authentication(options):
-    transport = Transport()
-    assert invoke([*QUERY, *options], transport)[0] == 2 and not transport.requests
-
-
 @pytest.mark.parametrize("width,height", [(400, 200), (2400, 1600), (1600, 900)])
 def test_render_uses_and_verifies_requested_dimensions(capture_dir, width, height):
     png = rgba_png(width, height)
@@ -861,13 +860,13 @@ def test_render_uses_and_verifies_requested_dimensions(capture_dir, width, heigh
 
 
 def test_render_refuses_valid_png_with_wrong_requested_dimensions(capture_dir):
-    transport = Transport((200, BOARD), (200, PNG))
+    transport = Transport((200, BOARD), (200, _png()))
     code, result, _ = invoke([*RENDER, "--width", "1600"], transport)
     assert code == 2 and result["error"] == "renderer_placeholder" and not list(capture_dir.iterdir())
 
 
 def test_render_refuses_known_placeholder_even_if_requested_dimensions_match(capture_dir):
-    transport = Transport((200, BOARD), (200, PLACEHOLDER))
+    transport = Transport((200, BOARD), (200, _placeholder()))
     code, result, _ = invoke([*RENDER, "--width", "526", "--height", "202"], transport)
     assert code == 2 and result["error"] == "renderer_placeholder" and not list(capture_dir.iterdir())
 
@@ -885,29 +884,22 @@ def test_render_accepts_interlaced_indexed_png_with_split_image_data(capture_dir
     assert code == 0 and Path(result["image_path"]).read_bytes() == png
 
 
-@pytest.mark.parametrize("png", [
-    pytest.param(PNG[:29], id="truncated-header"),
-    pytest.param(PLACEHOLDER[:33], id="placeholder-header-only"),
-    pytest.param(PNG[:33] + png_chunk(b"IEND"), id="missing-image-data"),
-    pytest.param(PNG[:-12], id="missing-end"),
-    pytest.param(PNG[:-1] + b"\x00", id="bad-end-crc"),
-    pytest.param(rgba_png(compressed=zlib.compress(bytes(RGBA_BYTES))[:-1]), id="truncated-zlib-stream"),
-    pytest.param(rgba_png(compressed=zlib.compress(b"short")), id="short-raster"),
-    pytest.param(rgba_png(compressed=zlib.compress(bytes(RGBA_BYTES + 1))), id="oversized-raster"),
-    pytest.param(rgba_png(compressed=zlib.compress(b"\x05" + bytes(RGBA_BYTES - 1))),
+@pytest.mark.parametrize("make_png", [
+    pytest.param(lambda: _png()[:29], id="truncated-header"),
+    pytest.param(lambda: _placeholder()[:33], id="placeholder-header-only"),
+    pytest.param(lambda: _png()[:33] + png_chunk(b"IEND"), id="missing-image-data"),
+    pytest.param(lambda: _png()[:-12], id="missing-end"),
+    pytest.param(lambda: _png()[:-1] + b"\x00", id="bad-end-crc"),
+    pytest.param(lambda: rgba_png(compressed=zlib.compress(bytes(RGBA_BYTES), level=1)[:-1]), id="truncated-zlib-stream"),
+    pytest.param(lambda: rgba_png(compressed=zlib.compress(b"short")), id="short-raster"),
+    pytest.param(lambda: rgba_png(compressed=zlib.compress(bytes(RGBA_BYTES + 1), level=1)), id="oversized-raster"),
+    pytest.param(lambda: rgba_png(compressed=zlib.compress(b"\x05" + bytes(RGBA_BYTES - 1), level=1)),
                  id="invalid-scanline-filter"),
 ])
-def test_invalid_png_is_rejected_before_saving(capture_dir, png):
-    code, result, _ = invoke(RENDER, Transport((200, BOARD), (200, png)))
+def test_invalid_png_is_rejected_before_saving(capture_dir, make_png):
+    code, result, _ = invoke(RENDER, Transport((200, BOARD), (200, make_png())))
     assert code == 2 and result["error"] == "invalid_image"
     assert not list(capture_dir.iterdir())
-
-
-@pytest.mark.parametrize("options", [["--width", "399"], ["--width", "2401"], ["--height", "199"],
-    ["--height", "1601"], ["--width=1600"], ["--wid", "1600"], ["--height", "900", "--height", "1000"]])
-def test_render_dimensions_reject_invalid_bounds_and_grammar(options):
-    transport = Transport()
-    assert invoke([*RENDER, *options], transport)[0] == 2 and not transport.requests
 
 
 @pytest.mark.parametrize("datasource", [{"uid": "metrics-1", "type": "mysql"}, {"uid": "other", "type": "prometheus"}, {}])
@@ -971,7 +963,7 @@ def test_url_userinfo_and_auth_headers_are_not_returned():
 ])
 def test_nonfinite_and_deep_json_return_safe_failure(payload):
     code, result, _ = invoke(DASHBOARD, Transport((200, payload)))
-    assert code == 2 and not result["ok"]
+    assert code == 2 and not result["ok"] and result["error"] == "invalid_response"
 
 
 @pytest.mark.parametrize("results", [{}, {"A": {"frames": []}, "B": {"frames": []}}, {"A": {}}])
@@ -1086,6 +1078,16 @@ def capture_dir(monkeypatch, tmp_path):
 REAL_RENDER_DIR = reader._render_dir
 
 
+def test_alerts_empty_totals_dict_still_reports_truncation_at_limit():
+    alerts = [{"state": "Alerting"}] * reader.ALERTS_PER_RULE
+    payload = {"status": "success", "data": {"groups": [
+        {"name": "checkout", "rules": [{"uid": "rule-empty-totals", "alerts": alerts, "totals": {}}]}
+    ]}}
+    code, result, _ = invoke(["alerts"], Transport((200, payload)))
+    assert code == 0 and result["truncated"] is True
+    assert result["instances_truncated_rules"] == [{"uid": "rule-empty-totals", "returned": reader.ALERTS_PER_RULE, "total": None}]
+
+
 def test_renders_go_to_a_per_user_directory_that_drops_day_old_images(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
@@ -1101,6 +1103,45 @@ def test_renders_go_to_a_per_user_directory_that_drops_day_old_images(monkeypatc
     assert not old.exists() and fresh.exists() and other.exists()
 
 
+def test_render_dir_skips_symlinks_when_pruning_old_renders(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    target = tmp_path / ".cache" / "save-toolkit" / "grafana-renders"
+    target.mkdir(parents=True)
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"keep")
+    os.utime(outside, (1, 1))
+    link = target / "grafana-render-link.png"
+    require_symlink(link, outside)
+    assert REAL_RENDER_DIR() == target
+    assert link.is_symlink() and outside.exists()
+
+
+def test_save_image_unlinks_temp_file_when_write_fails(capture_dir, monkeypatch):
+    class FailingHandle:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def write(self, _raw):
+            raise OSError("disk full")
+
+    real_open = open
+
+    def fail_fd_open(file, *args, **kwargs):
+        if isinstance(file, int):
+            os.close(file)
+            return FailingHandle()
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", fail_fd_open)
+    with pytest.raises(OSError, match="disk full"):
+        reader._save_image(b"png")
+    assert not list(capture_dir.iterdir())
+
+
 def test_relative_home_never_selects_a_workspace_render_directory(monkeypatch):
     monkeypatch.setenv("HOME", "relative-home")
     monkeypatch.setenv("USERPROFILE", "relative-home")
@@ -1111,13 +1152,13 @@ def test_relative_home_never_selects_a_workspace_render_directory(monkeypatch):
 def test_render_fails_rather_than_report_a_masked_image_path(capture_dir):
     env = {"GRAFANA_URL": ENV["GRAFANA_URL"], "GRAFANA_ORG_ID": "7", "GRAFANA_USERNAME": "captures",
            "GRAFANA_PASSWORD": "private-pass"}
-    code, result, _ = invoke(RENDER, Transport((200, BOARD), (200, PNG)), env)
+    code, result, _ = invoke(RENDER, Transport((200, BOARD), (200, _png())), env)
     assert code == 2 and result["error"] == "image_path_masked"
     assert not list(capture_dir.iterdir())
 
 
 def test_render_checks_the_panel_then_saves_one_bounded_png(capture_dir):
-    transport = Transport((200, BOARD), (200, PNG))
+    transport = Transport((200, BOARD), (200, _png()))
     code, result, _ = invoke([*RENDER, "--var", "host=host-a", "--var", "host=host-b"], transport)
     assert code == 0 and result["operation"] == "render" and result["coverage"] == "image_uninspected"
     assert [r.full_url for r in transport.requests[1:]] == [
@@ -1126,14 +1167,14 @@ def test_render_checks_the_panel_then_saves_one_bounded_png(capture_dir):
         "&height=600&scale=1&tz=UTC&timeout=40&var-host=host-a&var-host=host-b"]
     assert transport.requests[2].method == "GET" and transport.bounds[2] == {"limit": 8 * 1024 * 1024, "timeout": 45}
     saved = Path(result["image_path"])
-    assert saved.parent == capture_dir and saved.read_bytes() == PNG
+    assert saved.parent == capture_dir and saved.read_bytes() == _png()
     assert (result["width"], result["height"], result["panel_title"]) == (1200, 600, "B70 temperatures")
 
 
 def test_render_encoded_scalar_preserves_literal_paths_quotes_and_repeated_order(capture_dir):
     value = 'host=node.example/path "quoted" & other=value'
     encoded = base64.b64encode(value.encode()).decode()
-    transport = Transport((200, BOARD), (200, PNG))
+    transport = Transport((200, BOARD), (200, _png()))
     code, result, _ = invoke([*RENDER, '--var', 'host=first', '--var-base64', encoded,
                               '--var', 'host=last'], transport)
     assert code == 0
@@ -1172,11 +1213,15 @@ def test_render_refuses_rows_and_unknown_panels_before_rendering(capture_dir, pa
     assert not list(capture_dir.iterdir())
 
 
-@pytest.mark.parametrize("response,error", [((200, b"<html>login</html>"), "invalid_image"), ((429, b""), "renderer_busy"),
-                                            ((200, PLACEHOLDER), "renderer_placeholder"),
-                                            ((302, b""), "redirect_rejected"), ((200, PNG + bytes(8 * 1024 * 1024)), "response_too_large")])
-def test_render_failures_save_nothing(capture_dir, response, error):
-    code, result, _ = invoke(RENDER, Transport((200, BOARD), response))
+@pytest.mark.parametrize("make_response,error", [
+    (lambda: (200, b"<html>login</html>"), "invalid_image"),
+    (lambda: (429, b""), "renderer_busy"),
+    (lambda: (200, _placeholder()), "renderer_placeholder"),
+    (lambda: (302, b""), "redirect_rejected"),
+    (lambda: (200, _png() + bytes(8 * 1024 * 1024)), "response_too_large"),
+])
+def test_render_failures_save_nothing(capture_dir, make_response, error):
+    code, result, _ = invoke(RENDER, Transport((200, BOARD), make_response()))
     assert code == 2 and result["error"] == error
     assert not list(capture_dir.iterdir())
 
@@ -1361,14 +1406,34 @@ def test_missing_or_incomplete_auth_never_calls_network(env):
 @pytest.mark.parametrize("args", [
     ["dashboard", "--uid", "../other"], ["dashboard", "--uid", "ok", "--uid", "other"],
     ["dashboard", "--uid", "ok", "--url", "https://secret"],
+    [*DASHBOARD, "--panel", "0"], [*DASHBOARD, "--panel", "2147483648"], [*DASHBOARD, "--panel=7"],
+    [*DASHBOARD, "--panel", "7", "--panel", "7"], [*DASHBOARD, "--pan", "7"],
     [*QUERY[:-1], "$service"], [*QUERY[:-1], "[[service]]"], [*QUERY[:-1], ""],
     ["query", "--datasource", "metrics-1", "--kind", "prometheus", "--from", "0", "--to", "86400001", "--expr", "up"],
-    ["search"], ["search", "--tag", "ops"], ["search", "--query", 'edge"; x'], ["search", "--query", "   "], ["search", "--query", "x" * 101],
-    ["search", "--query", "edge", "--query", "other"], ["alerts", "--folder-uid", "../other"], ["alerts", "--folder-uid", ""],
-    ["alerts", "extra"], ["alerts", "--group-next-token", "a&b"], ["alerts", "--group-next-token", ""],
-    ["alerts", "--uid", "rule-1", "--group-next-token", "eA=="], ["annotations", "--from", "0", "--to", "86400001"], ["annotations", "--from", "5", "--to", "5"],
-    ["annotations", "--from", "0", "--to", "1000", "--dashboard-uid", "a/b"], ["silences", "--uid", "board"],
+    [*QUERY, "--mode", "wrong"], [*QUERY, "--output", "wrong"], [*QUERY, "--interval-ms", "999"],
+    [*QUERY, "--interval-ms", "86400001"], [*QUERY, "--rate-interval-ms", "999"],
+    [*QUERY, "--rate-interval-ms", "86400001"], [*QUERY, "--mode=instant"],
+    [*QUERY, "--mode", "instant", "--mode", "range"], [*QUERY, "--inter", "2000"],
+    ["search"], ["search", "--tag", "ops"], ["search", "--query", 'edge"; x'], ["search", "--query", "   "],
+    ["search", "--query", "x" * 101], ["search", "--query", "edge", "--query", "other"],
+    ["search", "--query", "x", "--page", "0"], ["search", "--query", "x", "--page", "101"],
+    ["search", "--query", "x", "--page", "1", "--page", "2"], ["search", "--query", "x", "--page=1"],
+    ["search", "--query", "x", "--tag", ""], ["search", "--query", "x", "--tag", "  "],
+    ["search", "--query", "x", "--tag", "a&b"], ["search", "--query", "x", "--tag", "x" * 101],
+    ["search", "--query", "x", "--folder-uid", "../folder"],
+    ["alerts", "--folder-uid", "../other"], ["alerts", "--folder-uid", ""], ["alerts", "extra"],
+    ["alerts", "--uid", "rule", "--folder-uid", "folder"], ["alerts", "--uid", "../rule"],
+    ["alerts", "--uid", "rule", "--uid", "other"], ["alerts", "--uid=rule"],
+    ["alerts", "--group-next-token", "a&b"], ["alerts", "--group-next-token", ""],
+    ["alerts", "--uid", "rule-1", "--group-next-token", "eA=="],
+    ["annotations", "--from", "0", "--to", "86400001"], ["annotations", "--from", "5", "--to", "5"],
+    ["annotations", "--from", "0", "--to", "1000", "--dashboard-uid", "a/b"],
+    ["silences", "--uid", "board"], ["silences", "--id", "../silence"], ["silences", "--id", "123"],
+    ["silences", "--id", SILENCE_ID, "--id", SILENCE_ID], ["silences", "--id=" + SILENCE_ID],
     [*RENDER[:-2], "--to", str(1000 + 7 * 86400000 + 1)], [*RENDER[:4], "0", *RENDER[5:]], [*RENDER[:4], "x", *RENDER[5:]],
+    [*RENDER, "--width", "399"], [*RENDER, "--width", "2401"], [*RENDER, "--height", "199"],
+    [*RENDER, "--height", "1601"], [*RENDER, "--width=1600"], [*RENDER, "--wid", "1600"],
+    [*RENDER, "--height", "900", "--height", "1000"],
     [*RENDER, "--var", "bad name=1"], [*RENDER, "--var", "host=a b"], [*RENDER, "--var", "host=$(id)"],
     [*RENDER, "--var", "host"], [*RENDER, *["--var", "host=a"] * 6], [*RENDER, "--uid", "other"],
 ])

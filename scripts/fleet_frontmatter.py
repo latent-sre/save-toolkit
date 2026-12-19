@@ -12,18 +12,16 @@ The module also owns the lexical conventions the grammar's readers share: compon
 grants, and the spellings of the plugin's runtime root.
 """
 
-from __future__ import annotations
-
 import re
 from pathlib import Path
-from typing import Literal, NamedTuple, TypeAlias
+from typing import Literal, NamedTuple
 from urllib.parse import unquote
 
 import yaml
 
-Mode: TypeAlias = Literal["strict", "lenient"]
+type Mode = Literal["strict", "lenient"]
 # Whatever the safe loader constructs: str, bool, int, float, None, list or dict.
-FrontmatterValue: TypeAlias = object
+type FrontmatterValue = object
 
 # A component name: lowercase kebab-case. Pattern text, so callers can embed it in larger patterns.
 KEBAB_NAME = r"[a-z0-9]+(?:-[a-z0-9]+)*"
@@ -47,10 +45,6 @@ class ParsedFrontmatter(NamedTuple):
     raw_lines: tuple[str, ...]
     problems: tuple[str, ...]
     value_nodes: dict[str, yaml.Node]
-
-    @property
-    def styles(self) -> dict[str, str]:
-        return {key: _style(node) for key, node in self.value_nodes.items()}
 
     def is_plain_boolean(self, key: str) -> bool:
         """Whether the field uses the checker's unambiguous lowercase boolean spellings."""
@@ -198,15 +192,6 @@ def _line(node: yaml.Node) -> int:
     return int(node.start_mark.line) + BLOCK_LINE_OFFSET
 
 
-def _style(node: yaml.Node) -> str:
-    if isinstance(node, yaml.SequenceNode):
-        return "list"
-    if isinstance(node, yaml.MappingNode):
-        return "mapping"
-    style = node.style if isinstance(node, yaml.ScalarNode) else None
-    return {'"': "double-quoted", "'": "single-quoted", "|": "block", ">": "block"}.get(str(style or ""), "plain")
-
-
 def _yaml_error_detail(exc: yaml.YAMLError) -> tuple[int | None, str]:
     mark = getattr(exc, "problem_mark", None)
     line = None if mark is None else int(mark.line) + BLOCK_LINE_OFFSET
@@ -237,7 +222,7 @@ def parse(text: str, source: str | Path, *, mode: Mode = "strict") -> ParsedFron
 
     raw_lines = tuple(lines[1:end])
     body = "\n".join(lines[end + 1 :]).lstrip("\n")
-    if text.endswith("\n"):
+    if body and text.endswith("\n"):
         body += "\n"
 
     fields: dict[str, FrontmatterValue] = {}

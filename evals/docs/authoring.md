@@ -7,7 +7,7 @@
 Suites group recurring workflows across test files and native cases. Add a JSON file under
 `evals/suites/` with these exact keys: `schema_version` (1), `id` (the filename stem), `summary`,
 `tests`, `native_scenarios`, `campaigns`, and `guides`. The last four are lists. Tests are explicit
-`scripts/test_*.py`, `evals/test_*.py`, or `evals/tests/test_*.py` paths, native scenarios are exact case IDs, and
+`scripts/test_*.py`, `evals/tests/test_*.py`, or `evals/work_samples/tests/test_*.py` paths, native scenarios are exact case IDs, and
 guides are repository-relative file paths. Each campaign is an object with `id`, `entrypoint`,
 `selection`, and `guide`, pointing at existing adapter artifacts. At least one test, native case,
 or campaign is required.

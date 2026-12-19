@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import fingerprints
+from . import fingerprints, layout
 
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -25,15 +25,6 @@ class Selection:
     @property
     def file_sha256(self) -> str:
         return hashlib.sha256(self.raw).hexdigest()
-
-
-def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate selection key: {key}")
-        result[key] = value
-    return result
 
 
 def _safe(path: Path) -> Path:
@@ -77,7 +68,7 @@ def load(path: Path, scenarios: list[dict[str, Any]]) -> Selection:
     if not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
         raise ValueError("selection must be a JSON file no larger than 8 MiB")
     raw = path.read_bytes()
-    data = json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs)
+    data = json.loads(raw.decode("utf-8"), object_pairs_hook=layout.unique_object_pairs)
     if (
         not isinstance(data, dict)
         or set(data) != {"schema_version", "profile", "trials", "tasks", "source"}

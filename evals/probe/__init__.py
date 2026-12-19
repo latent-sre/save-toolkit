@@ -17,6 +17,7 @@
 - `catalog`: scenario kinds, prompts and tool grants, and validation;
 - `selection`: admit finalized native case identities and retain frozen selection bytes;
 - `records`: what an attempt cost, and the v1 result record;
+- `windows_job`: private Windows Job Object ownership for bounded child trees;
 - `invocation`: one `claude -p` call, and whether its trace may be graded;
 - `rules`: the eight result rules as named functions, which grading and the attempt's life apply;
 - `assessment`: a scenario's expectations in grading order, and the one grading loop the engine drives;

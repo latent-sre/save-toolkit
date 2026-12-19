@@ -13,8 +13,8 @@ permissions:
 
 jobs:
   component-tests:
-    # The required check covers Gate A, the shipped scripts and hooks, the offline carrier
-    # receipt checks and the host's plugin validator. Campaigns have their own validation.
+    # The required check covers Gate A, lint/type checks, eval catalog and scenario validation,
+    # the shipped scripts, hooks, offline carrier and work-sample tests, and the host plugin validator.
     name: component-tests (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -46,9 +46,21 @@ jobs:
       - name: Gate A
         run: python scripts/gate_a.py
 
+      - name: Lint and type checks
+        run: |
+          python -m ruff check
+          python -m ruff format --check
+          python -m ruff check --isolated --select E9,F63,F7,F82 evals/judge.py evals/clean_room.py evals/oracles
+          python -m mypy
+
+      - name: Eval catalog and scenarios
+        run: |
+          python evals/catalog.py check
+          python evals/build_probe.py validate
+
       - name: Shipped-code tests
         run: >-
-          python -m pytest -q scripts evals/tests/test_carrier.py evals/tests/test_carrier_cli.py
+          python -m pytest -q scripts evals/tests evals/work_samples/tests
           -n 4 --dist worksteal --durations=10 -p xdist -p hypothesispytest -p pytest_timeout -p pytest_socket
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
@@ -89,4 +101,5 @@ jobs:
       - name: Run native Windows cases
         run: >-
           uv run --locked --python 3.14 python -m pytest -q -n 0 -m windows_native
-          scripts/test_grafana_read.py scripts/test_grafana_helper_guard.py scripts/test_readonly_guard.py
+          scripts/test_grafana_read.py scripts/test_grafana_helper_guard.py
+          scripts/test_readonly_guard.py scripts/test_hook_wiring.py

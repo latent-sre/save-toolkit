@@ -461,22 +461,6 @@ def _evidence_run_level(
     return level
 
 
-def load_evidence(run_dir: Path, spec: Spec) -> evidence.EvidenceV1:
-    """A saved run as evidence-v1: its own `evidence.json` when it wrote one, else what `legacy`
-    reads back from the files a pre-evidence run kept, with the raw trace re-parsed when it survives."""
-    summary = json.loads((run_dir / "outputs" / "trace-summary.json").read_text(encoding="utf-8"))
-    recorded = summary.get("workspace")
-    with _served_plugin_root(summary) as (plugin_root, _has_plugin_root):
-        return _evidence(
-            run_dir,
-            spec,
-            summary,
-            plugin_root,
-            Path(recorded) if isinstance(recorded, str) and tracing.is_rooted(recorded) else None,
-            reparse=True,
-        )
-
-
 def _evidence(
     run_dir: Path,
     spec: Spec,
@@ -858,7 +842,7 @@ def regrade(
     runs, skipped = _saved_runs(iteration_dir, scenarios)
     if skipped_out is not None:
         skipped_out.update(skipped)
-    results = []
+    results: list[dict[str, Any]] = []
     for spec, run_dir, row in runs:
         try:
             g = regrade_run(run_dir, spec)

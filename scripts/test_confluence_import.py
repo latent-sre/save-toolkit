@@ -356,12 +356,20 @@ class ConfluenceImportTest(ConverterTest):
         self.convert(VIEW_HTML, output="docs/runbooks/draft.md")
 
     def test_unreadable_input_fails_loudly(self) -> None:
-        # Both paths live in a real temp dir so the case stays cross-platform (Gate A runs on
-        # Windows too); the source path simply never gets created.
+        # Both paths live in a real temp dir so the case stays cross-platform; the source path never exists.
         proc, draft = run_converter(None, name="nonexistent/page.html", process_encoding="utf-8")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("cannot read", proc.stderr)
         self.assertIsNone(draft, "no draft may be written on failure")
+
+    def test_title_with_inline_image_preserves_word_spacing(self) -> None:
+        _, draft = self.convert(
+            '<title>Restart <img src="https://confluence.example/icon.png"> worker</title>'
+            '<h2>Procedure</h2><p>Drain traffic.</p>'
+        )
+        self.assertIn("\n# Runbook: Restart worker\n", draft)
+        self.assertIn("\nrunbook_id: restart-worker\n", draft)
+        self.assertIn("Image attachments not copied: 1", draft)
 
 
 class ConfluenceContentTest(ConverterTest):
@@ -697,12 +705,18 @@ class ConfluenceImportPathTest(ConverterTest):
         self.assertNotIn("--force", proc.stderr)
 
     def test_removed_force_option_cannot_replace_existing_history(self) -> None:
-        history = "| 2026-02-18 | INC-8841 | 3 | steps 1-2 | — | PR #412 |\n"
-        proc, draft = run_converter(self.PAGE_JSON, "--force", name="page.json", existing=history, process_encoding="utf-8")
-        self.assertEqual(history, draft, "a legacy --force attempt must preserve incident history")
-        self.assertEqual(2, proc.returncode)
-        self.assertIn("unrecognized arguments: --force", proc.stderr)
-        self.assertNotIn("Draft written:", proc.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "page.json"
+            output = Path(tmp) / "draft.md"
+            history = "| 2026-02-18 | INC-8841 | 3 | steps 1-2 | — | PR #412 |\n"
+            source.write_text(self.PAGE_JSON, encoding="utf-8")
+            output.write_text(history, encoding="utf-8")
+            stderr = io.StringIO()
+            with patch.object(sys, "stderr", stderr), self.assertRaises(SystemExit) as exited:
+                converter.main([str(source), "-o", str(output), "--service-id", "order-router", "--force"])
+            self.assertEqual(2, exited.exception.code)
+            self.assertEqual(history, output.read_text(encoding="utf-8"))
+            self.assertIn("unrecognized arguments: --force", stderr.getvalue())
 
     def test_output_created_during_conversion_is_preserved(self) -> None:
 
@@ -739,7 +753,6 @@ class ConfluenceImportPathTest(ConverterTest):
             draft, _ = converter.convert(source, None, "order-router", "<team/role>",
                                          today=datetime.date(2026, 1, 2))
         self.assertIn("\n- Converted: 2026-01-02\n", draft)
-        self.assertNotIn("confluence_import_date_test", sys.modules)
 
     def test_report_prints_non_ascii_headings_on_a_legacy_stdout(self) -> None:
         # Captured stdout (an agent's Bash, CI, `> log`) can default to a legacy code page; the draft

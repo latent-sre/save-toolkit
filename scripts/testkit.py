@@ -8,8 +8,6 @@ Helpers that read Markdown are deliberately independent of the generator's and v
 parsers: checking a tool's output with that tool's parser would make the assertion circular.
 """
 
-from __future__ import annotations
-
 import importlib.util
 import itertools
 import json
@@ -102,26 +100,6 @@ def must_replace(text: str, old: str, new: str, count: int = 1) -> str:
     return text.replace(old, new, count)
 
 
-def normalized(text: str) -> str:
-    """Case- and whitespace-insensitive form, so rewrapping a paragraph does not break an assertion."""
-    return re.sub(r"\s+", " ", text.lower()).strip()
-
-
-def markdown_section(text: str, heading: str) -> str:
-    """The body under the exact heading line `heading` (e.g. `## Evidence`), up to the next heading
-    of the same or a higher level. `## Evidence` does not match `### Evidence` or `## Evidence base`.
-    """
-    level = len(heading) - len(heading.lstrip("#"))
-    if not level:
-        raise ValueError(f"not a Markdown heading: {heading!r}")
-    found = re.search(rf"^{re.escape(heading)}[ \t]*$", text, re.MULTILINE)
-    if found is None:
-        raise AssertionError(f"missing heading {heading!r}")
-    body = text[found.end():]
-    following = re.search(rf"^#{{1,{level}}}[ \t]", body, re.MULTILINE)
-    return body[: following.start()] if following else body
-
-
 def frontmatter_block(text: str) -> str:
     """The raw text between a document's opening `---` fence and its closing `---` line."""
     found = re.match(r"---[ \t]*\n(.*?)^---[ \t]*$", text, re.DOTALL | re.MULTILINE)
@@ -156,44 +134,91 @@ def guard_payload(command: object, *, tool_name: str = "Bash", agent_type: str |
     return json.dumps(data)
 
 
-def run_guard(payload: str, *, copilot: bool = False) -> subprocess.CompletedProcess[bytes]:
+def run_guard(
+    payload: str, *, copilot: bool = False, copilot_agent: str | None = None
+) -> subprocess.CompletedProcess[bytes]:
     """One guard run with `payload` on stdin, isolated as the hook runs it."""
-    return subprocess.run(
-        [sys.executable, "-I", "-S", str(GUARD), *(["--copilot"] if copilot else [])],
-        input=payload.encode("utf-8"), capture_output=True, timeout=30, check=False,
-    )
+    argv = [sys.executable, "-I", "-S", str(GUARD)]
+    if copilot:
+        argv.append("--copilot")
+        if copilot_agent is not None:
+            argv.extend(["--agent", copilot_agent])
+    return subprocess.run(argv, input=payload.encode("utf-8"), capture_output=True, timeout=30, check=False)
 
 
-def run_guard_batch(payloads: Iterable[str], *, copilot: bool = False) -> list[subprocess.CompletedProcess[bytes]]:
+def run_guard_batch(
+    payloads: Iterable[str], *, copilot: bool = False, copilot_agent: str | None = None
+) -> list[subprocess.CompletedProcess[bytes]]:
     """run_guard for each payload, overlapped, in payload order.
 
     The guard is a stateless stdin-to-verdict filter, so overlap changes nothing about any one run;
-    it stops hundreds of interpreter launches queuing behind each other.
+    it stops interpreter launches queuing behind each other.
     """
     with ThreadPoolExecutor(max_workers=8) as pool:
-        return list(pool.map(lambda payload: run_guard(payload, copilot=copilot), payloads))
+        return list(pool.map(lambda payload: run_guard(payload, copilot=copilot, copilot_agent=copilot_agent), payloads))
 
 
-def guard_decision(proc: subprocess.CompletedProcess[bytes]) -> str:
+_GUARD_MODULE: ModuleType | None = None
+
+
+def load_guard() -> ModuleType:
+    """Import scripts/readonly-guard.py once per process for in-process classifier checks."""
+    global _GUARD_MODULE
+    if _GUARD_MODULE is None:
+        _GUARD_MODULE = load_path(GUARD, "_readonly_guard_under_test")
+    return _GUARD_MODULE
+
+
+def decide_guard_payload(
+    data: dict[str, object], *, copilot: bool = False, copilot_agent: str | None = None
+) -> tuple[int, str]:
+    """Run the guard's pure decision function in-process on an already-parsed JSON envelope."""
+    code, stdout = load_guard().decide(data, copilot=copilot, copilot_agent=copilot_agent)
+    return int(code), str(stdout)
+
+
+def decide_guard(
+    command: object,
+    *,
+    tool_name: str = "Bash",
+    agent_type: str | None = SRE_ASSISTANT,
+    copilot: bool = False,
+    copilot_agent: str | None = None,
+) -> tuple[int, str]:
+    """Run the guard's pure decision function in-process without spawning Python."""
+    data: dict[str, object] = {"tool_name": tool_name, "tool_input": {"command": command}}
+    if agent_type is not None:
+        data["agent_type"] = agent_type
+    return decide_guard_payload(data, copilot=copilot, copilot_agent=copilot_agent)
+
+
+def guard_result_decision(code: int, stdout: str, stderr: str = "") -> str:
     """'allow' or 'deny', failing unless the exit code and stdout agree.
 
     The hook takes the exit code as proof that this guard answered, not a stand-in that exits 0, so
     stdout and code must match on every call. Any other exit, 44 included, is not a decision and
     fails here; a test expecting indeterminate asserts the code itself.
     """
-    out = proc.stdout.decode("utf-8").strip()
-    if proc.returncode == GUARD_ALLOW:
+    out = stdout.strip()
+    if code == GUARD_ALLOW:
         if out:
             raise AssertionError(f"exit {GUARD_ALLOW} (allow) but stdout was not empty: {out!r}")
         return "allow"
-    if proc.returncode == GUARD_DENY:
+    if code == GUARD_DENY:
         verdict = json.loads(out)["hookSpecificOutput"]["permissionDecision"]
         if verdict != "deny":
             raise AssertionError(f"exit {GUARD_DENY} (deny) but stdout said {verdict!r}")
         return "deny"
     raise AssertionError(
-        f"guard exited {proc.returncode}, expected {GUARD_ALLOW} (allow) or {GUARD_DENY} (deny); "
-        f"stdout={out!r} stderr={proc.stderr.decode('utf-8', 'replace')[:300]!r}"
+        f"guard exited {code}, expected {GUARD_ALLOW} (allow) or {GUARD_DENY} (deny); "
+        f"stdout={out!r} stderr={stderr[:300]!r}"
+    )
+
+
+def guard_decision(proc: subprocess.CompletedProcess[bytes]) -> str:
+    """'allow' or 'deny' for a completed guard subprocess."""
+    return guard_result_decision(
+        proc.returncode, proc.stdout.decode("utf-8"), proc.stderr.decode("utf-8", "replace")
     )
 
 
@@ -205,16 +230,18 @@ def assert_guard_decisions(
     tool_names: Iterable[str] = ("Bash",),
     agent_types: Iterable[str | None] = (SRE_ASSISTANT,),
     copilot: bool = False,
+    copilot_agent: str | None = None,
     reason: str | None = None,
 ) -> None:
-    """Assert `expected` for every command in every tool and agent context, run as one batch.
+    """Assert `expected` for every command in every tool and agent context, in-process.
 
     Each case is its own subTest. `reason`, when given, must appear in every answer's stdout.
     """
-    cases = list(itertools.product(tool_names, agent_types, commands))
-    payloads = [guard_payload(command, tool_name=tool, agent_type=agent) for tool, agent, command in cases]
-    for (tool, agent, command), proc in zip(cases, run_guard_batch(payloads, copilot=copilot), strict=True):
+    for tool, agent, command in itertools.product(tool_names, agent_types, commands):
         with test.subTest(tool_name=tool, agent_type=agent, command=command):
-            test.assertEqual(expected, guard_decision(proc))
+            code, stdout = decide_guard(
+                command, tool_name=tool, agent_type=agent, copilot=copilot, copilot_agent=copilot_agent
+            )
+            test.assertEqual(expected, guard_result_decision(code, stdout))
             if reason is not None:
-                test.assertIn(reason, proc.stdout.decode("utf-8"))
+                test.assertIn(reason, stdout)

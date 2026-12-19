@@ -1,16 +1,14 @@
 # Project manifest: dependency groups, lint, format and type-check configuration. The repository is
-# not a package (tool.uv.package = false); uv.lock holds every exact version. Ruff lints the eval runner
-# (evals/build_probe.py and evals/probe/), the run comparison (evals/compare_runs.py), the turn-count
-# summary (evals/turn_counts.py), the graders, the Inspect pilot,
-# the fleet tooling and its suites (scripts/), and the Python bundled
-# in skills/. It formats the eval code; scripts/ and skills/ keep their hand layouts.
-# Strict mypy covers the eval code without the tests or their helpers, plus the scripts/ modules that
-# are fully typed: the read-only guard and its session preflight, the Gate A path,
-# and the scripts/ test helpers. CONTRIBUTING.md names when each runs; CI runs none of them.
+# not a package (tool.uv.package = false); uv.lock holds every exact version. Ruff lints the eval
+# runner and tools (evals/), the fleet tooling and suites (scripts/, conftest.py), and the Python
+# bundled in skills/. It formats the eval code and conftest.py; scripts/ and skills/ keep their hand
+# layouts and host-portable syntax. Strict mypy covers all shipped scripts, skill scripts, test
+# helpers, and non-test eval modules. CI runs Ruff, Mypy, Gate A, eval catalog/scenario validation,
+# and the shipped/offline test suites.
 # judge.py, clean_room.py and oracles/ keep their byte-bound layouts and incremental typing:
-# CONTRIBUTING.md runs Ruff's syntax, invalid-control-flow and undefined-name rules on them.
+# CI and CONTRIBUTING.md run Ruff's syntax, invalid-control-flow and undefined-name rules on them.
 # A global format/type migration needs a measured benefit; it would replace calibration and case
-# identities without changing evaluation behavior. Their behavioral tests remain required.
+# identities without changing evaluation behavior.
 
 [project]
 # Not published. The plugin's own version is .claude-plugin/plugin.json; this manifest only names the
@@ -35,69 +33,17 @@ test = [
     "mypy>=2.4.0",
     "pyyaml>=6.0.4",
 ]
-# Optional eval-adapter runtime dependencies (`uv sync --locked --group evals`).
+# Optional eval-oracle runtime dependencies (`uv sync --locked --group evals`).
 evals = [
     "fastapi>=0.167.0",
     "httpx>=0.29.0",
     "jsonschema>=4.26.0",
-    "inspect-ai>=0.3.297",
-    "inspect-swe>=0.3.5",
-    "anthropic>=2.20.0",
-    "docker>=7.2.0",
-]
-# Optional WP-08 SWE-bench evaluation environment, approved by its run plan.
-swebench = [
-    "swebench>=5.0.2",
-    "docker>=7.2.0",
-    "pydantic>=2.14.4",
-    "pyyaml>=6.0.4",
-]
-# Optional independent SWT worker environment. evals/swt_adapter/verifier.py admits exactly the
-# versions pinned here and reads them from this group. Conflicts below keep the group out of the project
-# environment: install it with `uv sync --locked --only-group swt` into a separate UV_PROJECT_ENVIRONMENT.
-swt = [
-    "docker==7.2.0",
-    "datasets==5.2.0",
-    "editdistance==0.8.1",
-    "GitPython==3.2.1",
-    "python-dotenv==1.2.4",
-    "requests==2.34.2",
-    "tqdm==4.70.1",
-    "unidiff==1.0.1",
-    "pydantic>=2.14.4",
-    "pyyaml>=6.0.4",
-    "pytest>=9.1.1",
-]
-# Optional WP-09 Harbor SDK environment, Apache-2.0. evals/harbor_adapter/contracts.py reads this
-# release's version and wheel hash from uv.lock; a version change also updates its upstream source
-# commit there and the frozen manifest's harbor block.
-# Conflicts below keep it out of the project environment: install it with
-# `uv sync --locked --only-group harbor` into a separate UV_PROJECT_ENVIRONMENT.
-harbor = [
-    "harbor==0.28.0",
-    "pytest>=9.1.1",
+    "uvicorn>=0.54.0",
 ]
 
 [tool.uv]
 package = false
 default-groups = ["test"]
-# litellm (Harbor's dependency) declares filelock<4 although it imports filelock only in two proxy CLI
-# commands, through the FileLock API that 4.x keeps unchanged; the Harbor modules the fleet adapter
-# imports never import litellm. filelock 3.x carries three advisories fixed only in 4.2.1, so the
-# Harbor group takes the 4.x line that every other group already has. Drop this once litellm lifts
-# its upper bound; the WP-09 Harbor smoke on a Docker host remains the live check of that environment.
-override-dependencies = ["filelock>=4.2.7"]
-# harbor and swt resolve apart from the project environment and from each other; swebench installs
-# on top of test/evals.
-conflicts = [
-    [{ group = "harbor" }, { group = "test" }],
-    [{ group = "harbor" }, { group = "evals" }],
-    [{ group = "harbor" }, { group = "swebench" }],
-    [{ group = "harbor" }, { group = "swt" }],
-    [{ group = "swt" }, { group = "test" }],
-    [{ group = "swt" }, { group = "evals" }],
-    [{ group = "swt" }, { group = "swebench" }],
-]
 
 [tool.ruff]
 target-version = "py314"  # repository-wide compatibility floor (CONTRIBUTING.md)
@@ -107,28 +53,13 @@ line-length = 120
 # imports in evals/probe/, whose bytes are the eval runner's identity.
 src = [".", "scripts"]
 include = [
+    "conftest.py",
     "evals/build_probe.py",
-    "evals/codex_probe.py",
-    "evals/codex_fixture_tools.py",
-    "evals/codex_gcp_queries.py",
-    "evals/codex_wp04.py",
-    "evals/codex_wp04_tools.py",
     "evals/compare_runs.py",
     "evals/campaign_report.py",
     "evals/catalog.py",
-    "evals/testing_block.py",
-    "evals/wp04_linux_cli.py",
-    "evals/itbench_adapter/**/*.py",
-    "evals/itbench_pilot.py",
-    "evals/itbench_submission.py",
-    "evals/swt_adapter/**/*.py",
-    "evals/swt_pilot.py",
-    "evals/harbor_adapter/**/*.py",
-    "evals/harbor_pilot.py",
     "evals/turn_counts.py",
     "evals/probe/**/*.py",
-    "evals/swebench_adapter/**/*.py",
-    "evals/swebench_repair.py",
     "evals/graders.py",
     "evals/carrier.py",
     "evals/grade_carrier.py",
@@ -136,15 +67,15 @@ include = [
     "evals/work_samples/*.py",
     "evals/work_samples/tests/*.py",
     "evals/tests/test_carrier*.py",
-    "evals/inspect_pilot.py",
-    "evals/inspect_fleet.py",
+    "evals/fixtures/calibrate_incident_status.py",
     "scripts/*.py",
     "skills/**/*.py",
 ]
 
 [tool.ruff.format]
-# Hand layouts stay: the tests' compact tables, and the fleet tooling and bundled helpers, which
-# predate the formatter. The lint rules still apply to all of them.
+# Hand layouts and host-portable syntax stay: the tests' compact tables, and the fleet tooling and
+# bundled helpers, which avoid Python 3.14-only formatting rewrites (such as PEP 758 `except A, B:`).
+# The lint rules still apply to all of them.
 exclude = ["scripts/*.py", "skills/**/*.py"]
 
 [tool.ruff.lint]
@@ -157,27 +88,22 @@ ignore = ["E501"]  # the formatter owns line length; long messages and patterns 
 "scripts/test_*.py" = ["RUF012"]
 # The guard's allow and deny gates keep one condition per decision: each is the policy, read alone.
 "scripts/readonly-guard.py" = ["SIM102", "SIM103"]
-# Preserve evaluated aliases; changing their runtime representation is separate from raising the
-# supported interpreter floor.
-"scripts/fleet_frontmatter.py" = ["UP040"]
 
 [tool.mypy]
 python_version = "3.14"
 files = [
+    "conftest.py",
     "evals/probe", "evals/build_probe.py", "evals/compare_runs.py", "evals/turn_counts.py", "evals/graders.py",
     "evals/carrier.py", "evals/grade_carrier.py",
     "evals/work_sample.py", "evals/work_samples/*.py",
-    "evals/inspect_pilot.py", "evals/inspect_fleet.py", "evals/catalog.py", "evals/campaign_report.py", "evals/testing_block.py", "evals/wp04_linux_cli.py",
-    "evals/itbench_adapter", "evals/itbench_pilot.py", "evals/itbench_submission.py",
-    "evals/swt_adapter", "evals/swt_pilot.py",
-    "evals/harbor_adapter", "evals/harbor_pilot.py",
-    "evals/swebench_adapter", "evals/swebench_repair.py",
-    # A file joins once it is clean.
-    "evals/codex_probe.py", "evals/codex_fixture_tools.py", "evals/codex_gcp_queries.py",
-    "evals/codex_wp04.py", "evals/codex_wp04_tools.py",
+    "evals/catalog.py", "evals/campaign_report.py", "evals/fixtures/calibrate_incident_status.py",
     "scripts/readonly-guard.py", "scripts/guard-session-preflight.py", "scripts/gate_a.py", "scripts/check_links.py",
     "scripts/generate_platform_adapters.py", "scripts/fleet_frontmatter.py",
+    "scripts/generate_gcp_pilot.py", "scripts/generate_gcp_hardened.py",
     "scripts/testkit.py",
+    "skills/operational-docs/scripts/confluence_to_runbook.py",
+    "skills/grafana/scripts/dashboard_hygiene.py",
+    "skills/grafana/scripts/grafana_read.py",
 ]
 mypy_path = "evals,scripts"
 strict = true
@@ -186,11 +112,5 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 # Typing these would change the bytes the judge calibration receipt binds (see the header).
 module = ["clean_room", "judge"]
-follow_imports = "skip"
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-# Optional pinned SDK is verified in its isolated environment, not installed in the native runner.
-module = ["harbor", "harbor.*"]
 follow_imports = "skip"
 ignore_missing_imports = true

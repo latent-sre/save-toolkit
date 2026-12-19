@@ -29,8 +29,8 @@ GCP profiles additionally bind the project, region/zone, service/resource/revisi
 cluster/namespace/mode, signal destination and available observation interfaces. Mark synthetic
 identities and distinguish candidate reads from human/lab-supplied observations. A fresh candidate
 trial over frozen recorded observations is not a replay of a prior candidate response. The
-[GCP case contract](gcp.md#case-and-scoring-contract) adds these fields without changing verdict,
-cache or execution-actor semantics.
+archived [GCP case contract](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/gcp.md#case-and-scoring-contract)
+adds these fields without changing verdict, cache or execution-actor semantics.
 
 ## Run plan
 
@@ -55,7 +55,7 @@ the resulting difference solely to prompt quality.
 
 Execution status and agent assessment are separate. The executor can finish normally while the
 verifier cannot measure; conversely a completed verifier can show an agent failure. The result rules
-in [`evals/probe/rules.py`](../../evals/probe/rules.py) govern verdicts (DEC-21); this table maps
+in [`evals/probe/rules.py`](../../evals/probe/rules.py) govern verdicts; this table maps
 events to them and does not restate or override them.
 
 | Event | Execution record | Assessment treatment |
@@ -87,8 +87,8 @@ CLI spend guards apply separately to each invocation; they are not a cumulative 
 Offline sizing from historical
 counts and timing is provisional: neither a selected limit nor a passing stub test proves live
 completion within the wall-clock guard. A single slow tool/helper may still reach that guard.
-Current coverage and sizing choices are recorded in the
-[EVAL-011 closeout](../reviews/2026-10-10-eval-011-closeout.md).
+Current coverage and sizing choices are recorded in the archived
+[EVAL-011 closeout](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/reviews/2026-10-10-eval-011-closeout.md).
 
 Executable oracle checks require supervised completion evidence, with exit 10 for a supported
 contract/candidate failure and exit 1 for oracle failure or missing assessment evidence. Semantic
@@ -113,10 +113,9 @@ does not satisfy a requirement that explicitly needs evidence.
 
 ## Result record v1
 
-DEC-22 freezes this record. The native runner writes one per attempt, beside that attempt's raw
-files, as part of EVAL-011's runner sequence; WP-01 reads only this format. It is a mapping of facts
-the runner already holds, not a new evidence store, and its exact field names are fixed in the
-runner change that implements it. Those names are published as a JSON Schema,
+The native runner writes one result record per attempt, beside that attempt's raw
+files; `compare_runs.py` and `campaign_report.py` read this format. It is a mapping of facts
+the runner already holds, not a new evidence store. Its field names are published as a JSON Schema,
 [`eval-record-v1.schema.json`](eval-record-v1.schema.json), generated from the runner's record model,
 which validates every record before it is written. This schema and the evidence schema below publish
 field names and types; the models are stricter in one way JSON Schema cannot express: an integer
@@ -186,12 +185,6 @@ Historical imports preserve their original identity and omissions. The importer 
 CLI/host facts from the computer importing the run. It can render incomplete historical evidence
 while marking it unsuitable for claims requiring those facts. A replay timestamp is not a new trial.
 
-Coder Eval imports additionally follow the [artifact mapping](coder-eval.md#integration-contract):
-retain the original per-replicate record, resolved configuration and lineage, prompt append/replace
-semantics, full trace references, upstream status and each criterion's evaluation/error/gating fields.
-Do not infer native fleet identity from an agent-type label or coerce unavailable judging to a task
-failure. Preserve cost completeness and original upstream aggregation alongside fleet assessments.
-
 ## Fresh trials and caching
 
 1. A fresh behavioral trial invokes the candidate under its declared conditions. Disable any cache
@@ -243,7 +236,7 @@ Use private ignored run storage under `.eval-runs/` for this repository. Preserv
 framework outputs; a bounded display excerpt links to the full evidence and states truncation.
 Portable references should resolve within the run bundle after relocation, without depending on a
 deleted temporary workspace. Run folders inherit the permissions of `.eval-runs/` rather than being
-readable only by the account that ran them (DEC-23). Apply the project's documented retention
+readable only by the account that ran them. Apply the project's documented retention
 policy, with owner disposition for evidence supporting unresolved decisions; kept attempts stay at
 least while an open roadmap item cites their run.
 

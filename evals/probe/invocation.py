@@ -21,12 +21,12 @@ from typing import Any, TextIO
 
 import clean_room
 import yaml
-from swebench_adapter.windows_job import WindowsJob
 
 from . import catalog, constants, conversations, fingerprints, records, tracing
 from .constants import BUILD_TOOLS, READ_TOOLS, SHELL_TOOLS, WRITING_TOOLS
 from .outcomes import CutShort, Stop
 from .tracing import TraceSummary
+from .windows_job import WindowsJob
 
 # A native conversation's requested CLI limit, per invocation; a response may overrun the limit.
 # A trace that reports more allows no follow-up.
