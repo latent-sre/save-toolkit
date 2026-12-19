@@ -1,91 +1,93 @@
 ---
 name: production-change-gate
 description: >-
-  Gate changes from code merge through production execution across three checklists: merge readiness,
-  release readiness, and production authorization (plus the declared-incident fast path). Triggers:
-  'is this ready to merge', 'is this build ready to ship', 'can I run this cf command in prod',
-  'authorize this production change'. Not for code review itself (reviewer) or incident mitigation
-  advice (incident-investigation).
-argument-hint: "[the change, build, or production action to gate]"
+  Assess merge readiness, release readiness or authorization for a specific production action.
+  Apply the declared-incident fast path when eligible. Use reviewer for independent code review
+  and incident-investigation for mitigation decisions.
+argument-hint: "[change, release artifact, or production action]"
 ---
 
 # Production change gate
 
-Three questions, one gate: **merge**, **release**, and **production**. Each consumes the earlier
-verdict as evidence without re-running it. Agents classify, check, and record; **a human release
-owner or separately approved protected automation executes**. The sole exception is an invoked `observability-engineer`'s scoped Grafana writes (dashboards,
-folders, individual alert rules, temporary silences); deletions (dashboards, folders, rules),
-folder moves changing permissions, recording rules, whole-group replacement, datasources,
-Git/Terraform-managed resources, and shared notification config remain gated here.
+Answer the requested question. Bind evidence to the current target and candidate. Reuse prior
+decisions while their inputs still match. Reassess affected checks when the candidate, environment,
+action or executor changes. Return `BLOCKED` when required evidence is missing.
 
-The checklist records a decision; it is not the control. The load-bearing control is the
-least-privilege role or protected deployment environment gating production credentials.
+Agents evaluate and record. Only an authorized human grants approval. A human release owner or
+separately approved protected automation executes live changes. The sole exception covers writes a human
+explicitly requests within the invoked `observability-engineer` agent’s authority under
+`grafana`. Deletions of dashboards, folders or rules, permission-changing moves, recording rules,
+group replacements, datasources, shared notification configuration and managed resources stay gated.
 
 ## 1. Merge readiness (`gate: merge` · `PASS | BLOCKED`)
 
-| Item | Passes when |
+| Check | Evidence required |
 |---|---|
-| Required checks | Every required hosted check passed for the current PR head (or provider merge ref); local runs never satisfy hosted checks. Inspect branch rules (`gh api repos/{owner}/{repo}/rules/branches/{branch}`) and classic protection (`gh api repos/{owner}/{repo}/branches/{branch}/protection`; 404 without admin rights = unknown, `enforce_admins` governs admin bypass) — `gh api` requires a human or unguarded lane (denied under `readonly-guard.py`). |
-| Behaviour tested | Checks cover changed behavior and material failures; bug fixes prove regression fails before and passes after. |
-| Findings disposed | Every current P0/P1 finding (security included) is fixed or refuted with evidence; no secrets/keys in code, fixtures, artifacts, or logs. **P2 and P3 never block merge.** |
-| Compatible | Schema, API, and UI-state changes use expand-then-contract; web UI changes verify keyboard/WCAG behavior or record a waiver. |
-| Scoped | Split only if size or mixed concerns prevent reliable review. |
-| Docs and ops | Updated via `scribe` (runbooks/postmortems) or `observability-engineer` (dashboards/alerts/SLOs), or a recorded reason neither is needed. |
+| Candidate | Required reviews and hosted checks must pass for the current PR head or applicable provider merge ref. A required review marked `WITHHELD` remains outstanding. Local results cannot replace hosted checks. |
+| Behavior | Verify changed behavior and material failure paths. Bug fixes must show the regression failing before and passing after. When replay is unsafe or unreliable, use a controlled before-and-after check of the failure mechanism. Block if the evidence cannot establish the repair. |
+| Findings | Fix or refute current P0/P1 findings with evidence. Keep secrets out of code, fixtures, logs and artifacts. P2/P3 findings alone never block merge. |
+| Compatibility | Preserve schema, API and UI state through the transition. Expand before contracting across mixed versions. Verify keyboard and WCAG behavior for UI changes or record a waiver. |
+| Scope and operations | Split work if it cannot be reviewed reliably. Confirm needed runbook, postmortem, dashboard, alert and SLO updates with `scribe` or `observability-engineer`, or record why none apply. |
+
+For GitHub, check active branch rules and classic protection. An authorized human or role permitted
+to query GitHub can use `gh api repos/{owner}/{repo}/rules/branches/{branch}` and
+`gh api repos/{owner}/{repo}/branches/{branch}/protection`. Check `enforce_admins` and bypasses.
+A 404 with insufficient access leaves protection unknown. Guarded agents request the evidence.
 
 ## 2. Release readiness (`gate: release` · `PASS | BLOCKED`)
 
-Use [Release readiness](./references/release-readiness.md) to verify exact-commit provenance,
-immutable artifact byte binding, migrations, consumer retirement, flags, recovery, and monitoring.
+Use [Release readiness](./references/release-readiness.md) for source, artifact, migration,
+consumer retirement, flags, recovery and monitoring evidence. A release pass grants no live access.
 
 ## 3. Production authorization (`gate: production` · `APPROVED | BLOCKED`)
 
-Classify first; an unmet requirement blocks readiness. Any change to target, command, or actor
-re-enters the gate.
-
-| Tier | Action | Who may proceed |
+| Tier | Effect | Who may proceed |
 |---|---|---|
-| **0** | Observe: reads, health checks, config validation, dry runs | Agent (within granted read paths) or human |
-| **1** | Prepare: edit version-controlled config, docs, or unapplied plans | Agent (never applying to live targets) |
-| **2** | Reversible live change | Human release owner or approved protected automation after explicit approval of exact command |
-| **3** | Destructive or access-path change (data deletion, storage/backup, credentials/identity, DNS, firewall, VPN, proxy, remote access) | Tier 2 controls + proven backup/recovery path preserving data |
+| 0 | Read, check health or validate without live effects | Agent within permitted reads, or human. Verify dry-run behavior first. |
+| 1 | Prepare documentation, configuration or an unapplied plan | Agent within assigned scope |
+| 2 | Reversible live change | Approved human release owner or protected automation after explicit human approval |
+| 3 | Destructive or access-path change, including data deletion, storage, backups, identity, DNS, firewall, VPN, proxy or remote access | Tier 2 controls plus a proven backup or recovery path preserving required data |
 
-| Item | Passes when |
-|---|---|
-| Readiness evidence | New-artifact deploy attaches exact-commit independent review, green checks, `gate: release` PASS, and named approver. Non-deploy actions attach exact command/diff and approval; live-artifact rollback reuses that artifact's records. |
-| Execution boundary | Evidence that the named human/protected executor (not the agent) holds the least-privilege role or protected environment with required reviewers, self-review blocked, admin bypass off, and deployment branch/tag restriction. |
-| Approved | Authorized human approved exact target, command/diff, actor, `Valid until` UTC expiry, and change-management record where required by repository/team policy. |
-| Binding current | Executor confirms immediately before running that approval is unexpired and target, action, actor, and candidate digest still match. |
-| Blast radius | Affected services, routes, environments, traffic share, and worst credible failure recorded. On Cloud Foundry (`cf` writes), load `pcf-ops` (and its deploys, scaling, and rollback reference) to check whether the action stages a new droplet. |
-| Backout / recovery | Exact rollback where feasible, else non-reversible effects plus evidence-backed recovery path (recovery never lowers a Tier 3 action). |
-| Plan shown & monitoring | Full commands/diff shown; peak/freeze checked; named human watches golden signals with abort criteria; stakeholders notified. |
+For live actions, record `APPROVED` only when all applicable controls hold:
 
-## 4. Incident fast path (declared incidents only)
+- **Readiness.** A new artifact requires exact-commit independent review, green checks,
+  `gate: release` PASS and a named approver. For rollback, verify the live artifact’s records.
+  For other changes, attach the exact command or diff.
+- **Approval.** Verify that an authorized human approved this target, exact command or diff,
+  executor and UTC expiry. Confirm any required change record. The executor must recheck these
+  and the candidate digest immediately before execution. Re-enter the gate on change or expiry.
+- **Execution.** Confirm a least-privilege executor or a protected environment with reviewers,
+  self-review blocked, admin bypass disabled and branch or tag restrictions.
+- **Impact.** Bound affected services, routes, environments, traffic share and worst credible
+  failure. Use `pcf-ops` to establish whether a Cloud Foundry operation stages a new droplet.
+- **Recovery and monitoring.** Show commands and rollback or an evidenced recovery plan for
+  irreversible effects. Check freezes and peak windows, notify stakeholders and name a human
+  to monitor success signals and abort thresholds.
 
-Urgency alone never opens this path; an incident must be declared. In a declared incident, this
-replaces the full production checklist **only** for covered reversible Tier 0–2 mitigations or
-rollback to an already-live artifact:
+## 4. Incident fast path
 
-- **Covered:** traffic/route shifts to healthy revisions, rollback to an already-built live artifact
-  (on PCF, `cf rollback` while the target droplet is retained), horizontal replica/instance scale,
-  feature flags, and rolling/per-instance restarts with confirmed serving headroom and no rebuild.
-- **Excluded (full gate required):** new artifacts, rebuilds/restages (`cf restage`),
-  unknown artifact/package state, dependency failover, load shedding, deployment cancellation,
-  full-service stop/start or vertical resource resize, all Tier 3
-  actions, and suspected compromise or data-integrity loss (preserve forensic state and follow the
-  human security owner).
-- **Controls:** Incident commander / authorized change approver approves the exact command or a
-  bounded envelope (with `Valid until` UTC or incident end) in the active incident channel; record
-  blast radius, backout, verification window, stop criteria, monitoring owner, and
-  perishable-diagnostic capture (or the human's waiver). Reconcile deferred change-record and
-  readiness paperwork after resolution and hand the timeline to `scribe`.
+Only a declared incident permits this substitute for the full production checklist.
 
-## 5. Verdict & execution outcome
+- **Eligible.** Covered reversible Tier 0–2 mitigations include traffic shifts to healthy
+  revisions, horizontal scaling, feature flags and rolling or per-instance restarts with
+  serving headroom and no rebuild. An already-live artifact can be restored if still available,
+  including a retained PCF droplet.
+- **Full gate.** New artifacts, rebuilds, restaging, unknown package state, dependency failover,
+  load shedding, deployment cancellation, full-service stop/start, vertical resize and all Tier 3
+  actions. Suspected compromise or data-integrity loss rules out the fast path. Preserve evidence
+  and escalate to the human security owner.
+- **Controls.** The incident commander or authorized change approver approves the exact command
+  or bounded action in the active channel through a stated UTC expiry or incident end. Honor
+  the incident procedure's named approver and channel. Record impact, backout, verification
+  window, stop criteria, monitoring owner and perishable diagnostic capture or explicit waiver.
+  Reconcile deferred records after resolution and hand the timeline to `scribe`.
 
-Return the requested gate verdict with `Target`, `Candidate commit / artifact`, `Evidence` (reusing
-prior gate records), `Blocking items / Waivers`, `Backout / Watching / Abort if`, and for production:
-`Tier`, `Actor`, `Approved by / Valid until`, `Execution-time binding`, and `Production execution boundary`.
+## 5. Verdict and execution outcome
 
-After Tier 2/3 dispatch, record the executor's returned outcome (`executed | not executed | UNKNOWN`),
-actor/UTC time, and receipt ID. **A timeout or missing response is `UNKNOWN`, not `not executed`** —
-block any retry until the named reconciliation owner inspects read-after-write state and explicitly
-authorizes retry.
+Return the requested verdict with `Target`, `Candidate commit / artifact`, `Evidence`,
+`Blocking items / Waivers` and `Backout / Watching / Abort if`. For production include
+`Tier`, `Actor`, `Approved by / Valid until`, `Execution-time binding` and `Production execution boundary`.
+
+After Tier 2/3 dispatch, record `executed | not executed | UNKNOWN`, actor, UTC time and receipt ID.
+A timeout or missing response is `UNKNOWN`. Block retries until a named reconciliation owner
+reads back effective state and explicitly authorizes retry. Verify customer recovery separately.

@@ -1,46 +1,39 @@
 ---
 name: akamai-edge
 description: >-
-  Akamai edge work in three lanes — triage (edge vs origin, Reference # error strings, cache
-  status, WAF denials, DataStream 2), delivery config (Property Manager versions, staging-first
-  activation, fast fallback), and mPulse RUM (network-side vs app-side slowdowns). Triggers: 'is
-  it the CDN or the origin', 'an Akamai error page with Reference #[n].[hex].[epoch].[hex]', 'is
-  the WAF blocking real users', 'mPulse shows slow pages'. Not for backend log queries (obs-analysis)
-  or a firing alert (incident-investigation).
-compatibility: Requires Akamai Control Center access; DataStream 2 queries run in the configured log backend
-argument-hint: "[the edge, CDN, WAF, or RUM problem]"
+  Investigate Akamai delivery errors, cache behavior, WAF decisions and mPulse performance.
+  Prepare property changes and cache purges. Use incident-investigation for active incident
+  decisions and obs-analysis for backend queries.
+compatibility: Authorized Akamai views, configured telemetry or sanitized operator evidence.
+argument-hint: "[hostname, request, symptom, or proposed change]"
 ---
 
-# Akamai edge — triage, delivery config, RUM
+# Akamai edge operations
 
-We are Akamai customers, not Akamai operators: our scope is our properties' configuration, our
-security policies, and the evidence Control Center and DataStream 2 expose. A suspected
-platform-wide Akamai outage is an escalation to Akamai support with evidence, not something to
-debug past the portal.
+Work within the customer's properties and policies. Use only reads permitted for your role.
+For example, a Grafana-only browser grant does not cover Akamai Control Center. When access
+is unavailable, request sanitized operator evidence. Never request credentials, debug tokens
+or raw sensitive headers.
 
-## Which side of the edge?
+## Trace the request
 
-Establish which hops of the request path were exercised: client/DNS/TLS, edge/cache/WAF, and
-origin. Not every request reaches origin; a child or parent cache hit is served at the edge.
-Decode any `Reference #…` promptly while its edge logs remain available.
+Identify the hostname, path, network, UTC window and affected population. Compare an affected
+request with a healthy one. Establish which stages handled each request, from DNS and TLS
+through edge policy and cache to any origin forward. Translate reference numbers promptly.
 
-## Three lanes, three authority postures
-
-- **Triage is read-only, portal-first.** Edge Diagnostics, Web Security Analytics, Reporting, and
-  DataStream 2 queries change nothing. Production debug-header requests stay **recommend-for-human**
-  so the human runs them with their own debug token.
-- **Delivery config is change-managed work.** Editing a property version is Tier 1 (prepare); any
-  activation (staging or production) or cache purge is a live change executed only by a human
-  release owner or approved protected automation (never by an agent), requiring an approval gate
-  and rollback/recovery path, with production routed through `production-change-gate`.
-- **WAF policy changes are security changes.** Send false-positive evidence and sampled requests to
-  the human security policy owner; never loosen a protection directly.
-
-## Reference router
-
-| Need | Reference |
+| Question | Read |
 |---|---|
-| Edge vs origin evidence: Edge Diagnostics, reference numbers, cache status by hop, debug headers, DataStream 2 queries (SPL example), offload reports, WAF events | [Edge triage](./references/edge-triage.md) |
-| Property Manager change flow: versions, staging/production activation, fast fallback, config-as-code, diff checklist | [Property config](./references/property-config.md) |
-| Cache purge: invalidate vs delete, scope, network, origin load | [Cache purge](./references/property-config.md#cache-purge) |
-| Real-user monitoring: beacons, Core Web Vitals, back-end vs front-end time slicing | [mPulse RUM](./references/mpulse-rum.md) |
+| Which hop served or rejected a request? | [Edge triage](./references/edge-triage.md) |
+| Which users or page stages slowed down? | [mPulse](./references/mpulse-rum.md) |
+| What will a rule, activation or fallback change? | [Property configuration](./references/property-config.md) |
+| What should be invalidated or deleted? | [Cache purge](./references/property-config.md#cache-purge) |
+
+## Keep authority clear
+
+- Triage is read-only. A human runs debug requests and staging probes. Escalate suspected
+  provider-wide issues to Akamai support with affected properties, times and evidence.
+- Prepare a version diff, verification and recovery plan. A human release owner or approved
+  protected automation executes authorized staging and production activations and purges.
+  Follow `production-change-gate` for production. An agent never activates or purges.
+- Give suspected false positives and sanitized samples to the security policy owner.
+  Never relax WAF protections directly.
