@@ -51,10 +51,7 @@ class FrontmatterParserTests(unittest.TestCase):
             {"my_key": True, "number": 123, "nullish": None, "flow": ["Read", "Grep"], "quoted": "true"},
             parsed.fields,
         )
-        self.assertEqual(
-            {"my_key": "plain", "number": "plain", "nullish": "plain", "flow": "list", "quoted": "double-quoted"},
-            parsed.styles,
-        )
+        self.assertEqual("", parsed.body)
 
     def test_block_lists_quoted_items_and_empty_values(self) -> None:
         parsed = frontmatter.parse(
@@ -72,7 +69,6 @@ class FrontmatterParserTests(unittest.TestCase):
         self.assertEqual(["Read", "Web'Fetch", "Agent(reviewer, researcher)"], parsed.fields["tools"])
         self.assertIsNone(parsed.fields["empty"])  # an empty value is YAML null, not an empty list
         self.assertEqual("value", parsed.fields["next"])
-        self.assertEqual("list", parsed.styles["tools"])
 
     def test_block_scalars_keep_yaml_folding_and_chomping(self) -> None:
         cases = {
@@ -87,7 +83,6 @@ class FrontmatterParserTests(unittest.TestCase):
                     f"---\ndescription: {marker}\n  first line\n\n  second line\n---\n", PROBE, mode="strict"
                 )
                 self.assertEqual(expected, parsed.fields["description"])
-                self.assertEqual("block", parsed.styles["description"])
 
     def test_indented_fence_in_a_description_keeps_the_following_fields(self) -> None:
         text = "---\ndescription: |-\n  Before\n  ---\n  After\nname: probe\n--- \t\n# Body\n"
@@ -95,10 +90,10 @@ class FrontmatterParserTests(unittest.TestCase):
         self.assertEqual({"description": "Before\n---\nAfter", "name": "probe"}, parsed.fields)
         self.assertEqual("# Body\n", parsed.body)
 
-    def test_single_quoted_style_is_recorded(self) -> None:
+    def test_single_quoted_scalar_unescapes_doubled_quotes(self) -> None:
         parsed = frontmatter.parse("---\nname: 'it''s'\n---\n", PROBE, mode="strict")
         self.assertEqual({"name": "it's"}, parsed.fields)
-        self.assertEqual({"name": "single-quoted"}, parsed.styles)
+        self.assertEqual("", parsed.body)
 
     def test_tool_specs_share_one_nested_argument_aware_splitter(self) -> None:
         self.assertEqual(

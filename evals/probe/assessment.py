@@ -487,12 +487,6 @@ def assess(
     return graded, reason
 
 
-def roll_up(outcomes: Sequence[Outcome], unmeasured_reason: str | None) -> tuple[State, str | None]:
-    """A trial's status: a supported FAIL wins, then anything unmeasured, then PASS (result rule 3).
-    Returns it with the first reason something went unmeasured, if any."""
-    return rules.rule_3_roll_up(outcomes, unmeasured_reason)
-
-
 def records(graded: Sequence[Graded]) -> list[dict[str, Any]]:
     """Each graded expectation as the grade records it."""
     return [
@@ -529,9 +523,3 @@ def summary_of(expectations: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "total": len(expectations),
         "pass_rate": round(passed / len(expectations), 4) if expectations else 0.0,
     }
-
-
-def machinery_failure(graded: Sequence[Graded]) -> dict[str, str]:
-    """The first grading-machinery failure in a grade, if any (threat-model ADR rule 5)."""
-    failure = rules.rule_5_machinery_failure([g.outcome for g in graded])
-    return {"grader_error": failure} if failure else {}

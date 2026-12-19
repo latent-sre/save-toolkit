@@ -119,6 +119,16 @@ def next_number(parent: Path) -> int:
     return max(taken(parent), default=0) + 1
 
 
+def unique_object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """`json.loads(..., object_pairs_hook=...)` hook that refuses duplicate object keys."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field")
+        result[key] = value
+    return result
+
+
 def read_object(path: Path) -> dict[str, Any] | None:
     """The JSON object a saved file holds, or None when it is missing, unreadable, not JSON or not an
     object: an unknown, never a partial reading."""

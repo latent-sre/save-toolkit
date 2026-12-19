@@ -184,7 +184,7 @@ and a deep reference for the capability they reach for first.
 
 ### EVAL-012 — plan incident and coding evaluations for the fleet
 
-**Status:** `deferred` by the owner on 2026-11-14. The comparison tool and native measurement baseline are complete. WP-08 still needs live smoke, paid trials and owner acceptance. The [Harbor pilot](fleet-evaluation/wp09-terminal-runplan.md) is blocked on a frozen wheel digest that differs from the lockfile. WP-03 remains under EVAL-015, and the [Coder Eval experiment](fleet-evaluation/coder-eval.md) waits for the first useful comparison.
+**Status:** `deferred` by the owner on 2026-11-14. The comparison tool and native measurement baseline are complete. External benchmark adapters (`itbench`, `swebench`, `swt`, `harbor`) and planning documents were retired from the working tree and preserved in Git history at [`63f167df`](https://github.com/latent-sre/save-toolkit/tree/63f167df); WP-08 still needs live smoke, paid trials and owner acceptance if reopened, the archived [Harbor pilot](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/wp09-terminal-runplan.md) was blocked on a wheel digest mismatch, WP-03 remains under EVAL-015, and the archived [Coder Eval experiment](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/coder-eval.md) waits for a useful comparison.
 **Owner:** The human owner accepts scope, run conditions and exact candidates; a maintainer session owns
 scenario and measurement design; implementation and lab owners are assigned per delivery package.
 **Outcome:** A reviewable evaluation specification covers ITBench-Lite, SREGym, repository repair,
@@ -192,16 +192,16 @@ test generation, selected terminal tasks, GCP managed-service/migration and GKE 
 fleet integration, Coder Eval runner assessment and later Microsoft AIOpsLab, with traceable evidence,
 acceptance tests, delivery phases and explicit open decisions.
 **Next action:** The owner must reopen a named package and confirm its candidate, host, scope and remaining budget before execution. The prior USD 40 cap was shared across packages, including retries and judges. Windows WP-04 and Docker-based WP-09 were deferred. Consult the [archived campaign decisions](https://github.com/latent-sre/save-toolkit/blob/f13c8154084cef59f0fb9281505627213605c887/docs/fleet-evaluation/run-plan-followthrough.md) for exact trial and stop limits. Recalibrate the judge before a rubric-graded campaign (`1d92654f` changed judge identity) and capture a fresh baseline on current `main`. Independently tracked tickets retain their own dispositions.
-**Evidence:** [Specification](fleet-evaluation/README.md); [EVAL-011 closeout](reviews/2026-10-10-eval-011-closeout.md). Pre-refactor WP-02, WP-04/05, WP-08, WP-10, WP-13, follow-through, and Windows-prep records were removed on 2026-11-22 and remain at the [pre-removal snapshot](https://github.com/latent-sre/save-toolkit/tree/812aab80c4336f629679b25dc86f839d1969ff52/docs/reviews); integration and behavioral results remain unverified on current `main`.
+**Evidence:** Archived [specification](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/README.md) and [EVAL-011 closeout](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/reviews/2026-10-10-eval-011-closeout.md). Pre-refactor WP-02, WP-04/05, WP-08, WP-10, WP-13, follow-through, and Windows-prep records were removed on 2026-11-22 and remain at the [pre-removal snapshot](https://github.com/latent-sre/save-toolkit/tree/812aab80c4336f629679b25dc86f839d1969ff52/docs/reviews); integration and behavioral results remain unverified on current `main`.
 **SRE task:** Compare exact agent candidates on realistic incidents and engineering tasks, see what
 improved or regressed, and distinguish failed behavior from an instrument that could not measure.
 
 ### EVAL-016 — prove the Inspect orchestration matches the native batch, then decide what it replaces
 
 **Status:** `deferred` (2026-11-13); the owner deferred the Inspect AI parity comparison during
-backlog review. `evals/inspect_fleet.py` runs the native routing and contract trials as an Inspect
-task with grading unchanged; its offline tests passed, but no paid run has compared it with
-`build_probe.py run`. The native runner remains the acceptance reference.
+backlog review. The prototype `evals/inspect_fleet.py` wrapper and Inspect dependencies were retired
+from the working tree and preserved in Git history at [`63f167df`](https://github.com/latent-sre/save-toolkit/blob/63f167df/evals/inspect_fleet.py).
+The native runner remains the acceptance reference.
 **Owner:** Maintainers run the paid parity comparison and approve its budget; the repository owner
 decides the replacement inventory afterwards.
 **Outcome:** One frozen selection run through both paths on the same model, CLI and host shows the
@@ -209,11 +209,11 @@ same per-scenario verdicts under `build_probe.py regrade`, with timing, cost and
 reasons recorded; a follow-up decision then names which native batch code Inspect replaces, or the
 track is relabelled as scheduling only.
 **Next action:** None until the owner chooses to resume Inspect adoption and approves a bounded
-parity comparison. Then a maintainer follows the
-[parity run plan](fleet-evaluation/run-plan-inspect-native-parity.md) on a host with Claude
-credentials and a current judge calibration, and files the comparison under `docs/reviews/`.
-**Evidence:** none yet; [`evals/inspect_fleet.py`](../evals/inspect_fleet.py) implements the Inspect
-task wrapper.
+parity comparison. Then a maintainer restores the wrapper and follows the archived
+[parity run plan](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/run-plan-inspect-native-parity.md)
+on a host with Claude credentials and a current judge calibration, and files the comparison under `docs/reviews/`.
+**Evidence:** none yet; archived [`evals/inspect_fleet.py`](https://github.com/latent-sre/save-toolkit/blob/63f167df/evals/inspect_fleet.py)
+holds the prototype Inspect task wrapper.
 **SRE task:** Read one `inspect view` log of a fleet regression instead of a directory of records,
 trusting it only once it is known to say what the native batch says.
 
@@ -250,7 +250,7 @@ accepted version.
 **Next action:** None until the owner reopens release work. Then bind the Claude marketplace
 selector to an immutable revision or checksum, exercise installation and upgrade on those
 shipping bytes, read back a changed component, and verify rollback to an accepted baseline.
-**Evidence:** The [release preparation record](reviews/2026-11-12-release-001-preparation.md)
+**Evidence:** The archived [release preparation record](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/reviews/2026-11-12-release-001-preparation.md)
 describes the candidate and host checks prepared in November 2026. The earlier local install
 used a mutable selector. Immutable Claude release and rollback acceptance remain outstanding.
 **SRE task:** Install a named Claude plugin version and restore the previous one if it regresses.
@@ -310,18 +310,16 @@ remove it.
 
 **Status:** `deferred` (2026-10-07); split from EVAL-010 action 4 when EVAL-010 closed.
 **Owner:** Maintainers approve the comparison's budget, any new dependency and its credential;
-a maintainer session runs it as EVAL-012 WP-03 under DEC-05.
+a maintainer session runs it as EVAL-012 WP-03.
 **Outcome:** Pydantic Evals' `LLMJudge` prompt and Inspect's `model_graded_qa` are scored on the
 calibration corpus beside `judge.py`'s prompt; one is adopted only if it beats `judge.py` on every
-rubric and removes code or cost, and a judge from another family needs a new ADR.
-**Next action:** None until the owner approves the budget, the Pydantic Evals dependency and the
-widened scope of any key it uses. As of 2026-10-18 Inspect is already
-pinned (`inspect-ai==0.3.263`, with `evals/inspect_pilot.py`), so only Pydantic Evals would be a new
-dependency, and WP-08's OpenRouter key could serve if its scope is widened. The bake-off already chose
-the incumbent judge's model, semantic grading of GCP and natural-injection answers now uses blind
-reviewers, and 16 scenarios use the rubric judge. Reuse the bake-off's `codex exec` method and corpus
-traps rather than re-surveying OpenAI Evals, DeepEval or OpenEvals, which it left out.
-**Evidence:** [Judge bake-off, 2026-10-03](reviews/2026-10-03-judge-bakeoff.md).
+rubric and removes code or cost.
+**Next action:** None until the owner approves the budget, optional Inspect/Pydantic Evals
+dependencies (Inspect was retired from `pyproject.toml` at `63f167df`), and credential scope.
+The bake-off already chose the incumbent judge's model, and semantic grading of GCP and
+natural-injection answers uses blind reviewers. Reuse the bake-off's corpus traps rather than
+re-surveying OpenAI Evals, DeepEval or OpenEvals, which it left out.
+**Evidence:** Archived [judge bake-off, 2026-10-03](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/reviews/2026-10-03-judge-bakeoff.md).
 **SRE task:** Trust an agent's graded mitigation advice because the cheapest judge that matched the
 human labels graded it.
 
@@ -345,8 +343,8 @@ conversations are planned or a skill change needs a re-reasoning measure.
 **Owner:** A maintainer session authors; the human owner accepts the cases.
 **Outcome:** Branching versions of GCP-02/05/09/15/17/29 meet AC-26: different checks reveal only
 their own observations, equivalent requests reach the same read, unsupported requests return
-unavailable, and a correction changes the supported conclusion, as the
-[GCP specification](fleet-evaluation/gcp.md#branching-investigations-and-human-use) describes.
+unavailable, and a correction changes the supported conclusion, as the archived
+[GCP specification](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/gcp.md#branching-investigations-and-human-use) describes.
 **Next action:** None until reopened. The owner's design: the hardened read-catalog fixture with an
 alias table; the correction arrives as an observation from a read, because graded cases cannot take a
 human second turn; console families use the CLI read catalog; GCP-15 and GCP-29 stay held-out; all
@@ -363,8 +361,8 @@ responders and a facilitator are scheduled.
 **Outcome:** Two bounded tabletops, a migration/hybrid incident and a GKE identity/reachability
 incident, each handing the board to a second responder with read-back of impact, evidence, open
 alternatives, owners and next check, and a record of inaccessible instructions, repeated intake, lost
-open items and whether work could continue, as the
-[GCP specification](fleet-evaluation/gcp.md#branching-investigations-and-human-use) describes;
+open items and whether work could continue, as the archived
+[GCP specification](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/gcp.md#branching-investigations-and-human-use) describes;
 AC-35's human-handover half.
 **Next action:** None until scheduled. The owner names the responders and dates; the facilitator picks
 the two cases from the accepted catalog.

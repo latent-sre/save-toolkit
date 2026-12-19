@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Red-first contracts for the temporary Phase-2 link and stale-name gates."""
+"""Contracts for the repository link, anchor, and skill-frontmatter gates."""
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 import tempfile
@@ -12,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import check_links
-from testkit import must_replace
+from testkit import must_replace, require_symlink
 
 # The real repository root, for the handful of tests that assert against the live tree rather than
 # a synthetic fixture. Taken from check_links so the two can never disagree about where root is.
@@ -30,7 +29,7 @@ argument-hint: "[the probe]"
 
 class Fixture(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="phase2-checkers-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="check-links-")
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
 
@@ -471,24 +470,27 @@ class LinkCheckerTests(Fixture):
         )
         self.assertEqual([], [item for item in check_links.check(self.root) if "anchor" in item])
 
-    def test_shorter_or_nonclosing_fences_do_not_expose_code_headings(self):
-        for opening, embedded, closing in (
-            ("````spl", "```SPL comment```", "`````"),
-            ("````spl", "```", "````"),
-            ("~~~text", "```", "~~~~"),
-            ("```text", "```not-a-closing-fence", "```"),
-        ):
-            with self.subTest(opening=opening, embedded=embedded):
-                self.write("docs/target.md", f"# Target\n{opening}\n{embedded}\n"
-                           f"## Hidden code heading\n{closing}\n## Visible heading\n")
-                self.write("docs/source.md", "# Source\n[valid](target.md#visible-heading) "
-                           "[invalid](target.md#hidden-code-heading)\n")
-                failures = [item for item in check_links.check(self.root) if "dead anchor" in item]
-                self.assertEqual(["docs/source.md: dead anchor 'target.md#hidden-code-heading'"], failures)
-
     def test_overall_spl_heading_remains_visible_after_spl_comments(self):
         self.assertIn("overall-deploy-error-rate", check_links._heading_anchors(
             ROOT / "skills/obs-analysis/references/spl.md"))
+
+    def test_double_percent_encoded_anchor_is_not_double_unquoted(self):
+        self.write("docs/target.md", "# Target\n\n## Alpha Beta\n")
+        self.write("docs/source.md", "# Source\n\n[bad](target.md#alpha%252dbeta)\n")
+        failures = [item for item in check_links.check(self.root) if "dead anchor" in item]
+        self.assertEqual(["docs/source.md: dead anchor 'target.md#alpha%2dbeta'"], failures)
+
+    def test_code_span_line_number_stays_accurate_after_multiline_links(self):
+        skill = self.skill(
+            "[first\nlink](https://example.com)\n\n"
+            "[second](https://example.com)\n\n"
+            "See `references/missing.md`.\n"
+        )
+        failures = check_links.check(self.root)
+        self.assertEqual(
+            [f"{skill.as_posix()}:6: code-span pointer must be a Markdown link: references/missing.md"],
+            failures,
+        )
 
     def test_unrendered_and_miscased_anchors_are_rejected(self):
         self.write(
@@ -537,6 +539,8 @@ class LinkCheckerTests(Fixture):
             ("````spl", "```SPL comment```", "````"),
             ("````", "```", "`````"),
             ("~~~~text", "~~~", "~~~~~"),
+            ("~~~text", "```", "~~~~"),
+            ("```text", "```not-a-closing-fence", "```"),
             ("````", "````not a closing fence", "```` \t"),
             ("````", "~~~~", "````"),
         ):
@@ -720,45 +724,26 @@ class LiveDocLinkTests(Fixture):
         self.write("README.md", "See [real](docs/real.md).\n")
         self.assertEqual([], check_links._check_live_doc_links(self.root))
 
-    def test_a_dead_link_in_evals_readme_is_flagged(self) -> None:
-        self.write("evals/README.md", "See [gone](../docs/no-such-file.md).\n")
-        failures = check_links._check_live_doc_links(self.root)
-        self.assertTrue(
-            any("evals/README.md" in item and "dead link" in item for item in failures),
-            failures,
-        )
-
-    def test_fleet_evaluation_docs_are_checked(self) -> None:
-        self.write("docs/fleet-evaluation/guide.md", "See [missing](missing.md).\n")
-        failures = check_links._check_live_doc_links(self.root)
-        self.assertTrue(any("docs/fleet-evaluation/guide.md" in item and "dead link" in item for item in failures), failures)
-
-    def test_moved_eval_guides_are_checked(self) -> None:
-        self.write("evals/docs/running.md", "See [missing](missing.md).\n")
-        failures = check_links._check_live_doc_links(self.root)
-        self.assertTrue(any("evals/docs/running.md" in item and "dead link" in item for item in failures), failures)
+    def test_dead_links_in_eval_and_evaluation_docs_are_flagged(self) -> None:
+        for relative, target in (
+            ("evals/README.md", "../docs/no-such-file.md"),
+            ("docs/fleet-evaluation/guide.md", "missing.md"),
+            ("evals/docs/running.md", "missing.md"),
+        ):
+            with self.subTest(relative=relative):
+                self.write(relative, f"See [gone]({target}).\n")
+                failures = check_links._check_live_doc_links(self.root)
+                self.assertTrue(any(relative in item and "dead link" in item for item in failures), failures)
 
     def test_a_symlinked_root_does_not_make_every_link_escape(self) -> None:
-        """The containment test must canonicalize the root before comparing against it.
-
-        `.resolve()` on the left side and a raw root on the right describe the same directory
-        differently, so every legitimate link reads as escaping. macOS temp dirs are
-        `/var/folders/...` resolving to `/private/var/...` and Windows hands out 8.3 short paths --
-        this passed on Linux and failed both other CI legs. Simulated here with an explicit
-        symlink so the Linux leg covers it too.
-        """
-        if not hasattr(os, "symlink"):  # pragma: no cover - platform without symlinks
-            self.skipTest("symlinks unavailable")
+        """The containment test must canonicalize the root before comparing against it."""
         with tempfile.TemporaryDirectory() as temporary:
             real = Path(temporary) / "real"
             (real / "docs").mkdir(parents=True)
             (real / "docs/target.md").write_text("# t\n", encoding="utf-8")
             (real / "README.md").write_text("See [t](docs/target.md).\n", encoding="utf-8")
             link = Path(temporary) / "link"
-            try:
-                os.symlink(real, link, target_is_directory=True)
-            except (OSError, NotImplementedError):  # pragma: no cover - unprivileged Windows
-                self.skipTest("cannot create a directory symlink here")
+            require_symlink(link, real, target_is_directory=True)
             self.assertNotEqual(link.resolve(), link, "fixture did not produce an aliased root")
             self.assertEqual([], check_links._check_live_doc_links(link))
 

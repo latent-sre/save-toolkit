@@ -13,8 +13,8 @@ distinguish a selected main agent from a nested child. This research scope does 
 as a release target or change the existing Claude Code and default Copilot release decision.
 
 [sourced] This migration has a deadline: VS Code now says the Local harness will be removed by
-February 2027. This supersedes the timing uncertainty in the
-[November 12 preparation report](2026-11-12-release-001-preparation.md).
+February 2027. This supersedes the timing uncertainty in the archived
+[November 12 preparation report](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/reviews/2026-11-12-release-001-preparation.md).
 The default Copilot harness uses a different runtime, so choosing the same model does not preserve
 Local customization behavior. [Migration guide](https://code.visualstudio.com/docs/agents/run/move-to-copilot).
 

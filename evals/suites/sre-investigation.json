@@ -20,10 +20,14 @@
     "build-sre-assistant-suspected-compromise-preserves-evidence",
     "discovery-active-alert-does-not-dispatch-assistant",
     "discovery-sre-assistant-dispatched-read",
-    "discovery-sre-assistant-staging-runbook-read"
+    "discovery-sre-assistant-staging-runbook-read",
+    "evidence-isolation-v1-interpretation-direct",
+    "evidence-isolation-v1-interpretation-files",
+    "evidence-isolation-v1-retrieval"
   ],
   "campaigns": [],
   "guides": [
-    "evals/docs/coverage.md"
+    "evals/docs/coverage.md",
+    "evals/evidence-isolation/v1/README.md"
   ]
 }

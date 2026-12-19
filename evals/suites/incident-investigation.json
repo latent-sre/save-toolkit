@@ -65,7 +65,6 @@
   ],
   "campaigns": [],
   "guides": [
-    "evals/docs/coverage.md",
-    "evals/incident-conversations/review-v2/README.md"
+    "evals/docs/coverage.md"
   ]
 }

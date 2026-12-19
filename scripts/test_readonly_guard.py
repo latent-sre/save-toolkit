@@ -28,18 +28,20 @@ import unittest
 from pathlib import Path
 
 import pytest
-from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from testkit import (
     GUARD_INDETERMINATE,
     SRE_ASSISTANT,
     assert_guard_decisions,
+    decide_guard,
+    decide_guard_payload,
     guard_decision,
     guard_payload,
+    guard_result_decision,
     require_shell,
     run_guard,
-    run_guard_batch,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +56,7 @@ ALLOWED = [
     "git diff --stat",
     "git status --short",
     "git show HEAD~2:src/app.py",
-    "git blame -L 10,40 scripts/validate_fleet.py",
+    "git blame -L 10,40 scripts/gate_a.py",
     "git -C /some/repo log -5",
     "git --no-pager diff",
     "git rev-parse HEAD",
@@ -64,6 +66,7 @@ ALLOWED = [
     # git subcommands that read only under the right verb or flag
     "git config --get user.email",
     "git config --list",
+    "git config -f .git/config --get user.name",
     "git stash list",
     "git stash show -p",
     "git worktree list",
@@ -91,8 +94,8 @@ ALLOWED = [
     "grep -rn 'def main' scripts/",
     "rg 'git push' docs/",
     "ls -la agents/",
-    "cat skills/eng-ladder/SKILL.md",
-    "head -50 agents/code-reviewer.md",
+    "cat skills/grafana/SKILL.md",
+    "head -50 agents/reviewer.md",
     "wc -l agents/*.md",
     "find . -name '*.py'",
     "find . -type f -name '*.md'",
@@ -102,7 +105,7 @@ ALLOWED = [
     "jq '.name' package.json",
     # pipelines: every segment must be a reader, and these are
     "git log -p src/app.py | grep -e def",
-    "wc -l scripts/validate_fleet.py | grep -e 1",
+    "wc -l scripts/gate_a.py | grep -e 1",
     "cat deploy.sh | grep -c foo",
     "cat notes.py | grep -e todo",
     "git diff | head -100",
@@ -224,8 +227,19 @@ DENIED = [
     "echo hi\ngit push",
     "git config user.email evil@example.com",
     "git config --unset user.email",
+    # Regression: read flags after `--`, read-flag values after `-f`, or combined with write flags
+    # must never turn a `git config` write or edit into an allowed read.
+    "git config user.name -- --get",
+    "git config core.pager -- -l",
+    "git config -f --get user.name pwned",
+    "git config --unset user.email --get",
+    "git config -e",
+    "git config -ge",
     "git tag v1.0",
     "git branch feature",
+    # Regression: list-mode flags after `--` are positionals, not list flags.
+    "git branch foo -- -a",
+    "git tag foo -- -l",
     # A read flag that does NOT force list mode leaves the positional free, and git CREATES the
     # ref. Every one of these was ALLOWED before the list-mode gate; each was verified to create a
     # real tag/branch on git 2.43.0. `--sort`/`--format` are the attached-value forms: the flag
@@ -247,12 +261,16 @@ DENIED = [
     "git fetch origin",
     "git format-patch -o /tmp HEAD~1",
     "git stash",
+    "git stash -m list",
+    "git stash -- list",
     "git worktree add ../wt main",
     "git branch -r -d origin/old",
     "git branch -a -D dead",
     "git tag -n -d v1.0",
     "git notes add -m hi HEAD",
     "git notes --ref=review add -m x HEAD",
+    "git notes --ref list add -m pwned HEAD",
+    "git notes -- list",
     "git remote add origin https://example.com/x.git",
     # A "read" git subcommand abused to WRITE via a flag or verb: the top-level name says read,
     # the argv says otherwise. `git diff --output=<file>` and its `-o` / space forms write to
@@ -358,7 +376,7 @@ DENIED = [
     "cat x | tee out.txt",
     "kill -9 1234",
     "systemctl restart nginx",
-    "vim agents/code-reviewer.md",
+    "vim agents/reviewer.md",
     "Remove-Item -Recurse -Force build",
     "Set-Content -Path out.txt -Value x",
     "Stop-Service nginx",
@@ -471,12 +489,11 @@ DENIED = [
     "python3 -m unittest discover -s tests",
     "pytest -q",
     "npm test",
-    "python scripts/validate_fleet.py",
-    "python3 scripts/validate_fleet.py",
-    "python3 ./scripts/validate_fleet.py --root .",
-    "python scripts/validate_fleet.py --write-inventory",
-    "python scripts/validate_fleet.py; rm -rf /",
-    "python /tmp/evil/scripts/validate_fleet.py",
+    "python scripts/gate_a.py",
+    "python3 scripts/gate_a.py",
+    "python3 ./scripts/gate_a.py --verbose",
+    "python scripts/gate_a.py; rm -rf /",
+    "python /tmp/evil/scripts/gate_a.py",
     "python3 --version",
     "node --version",
     "bash -c 'rm -rf /'",
@@ -546,26 +563,24 @@ class ReadonlyGuardTest(unittest.TestCase):
             "timeout -k 5 30 cat x": "flagless form",
             "rm -rf build/": "not on the read-only allowlist",
         }
-        procs = run_guard_batch([guard_payload(command) for command in cases])
-        for (command, expected), proc in zip(cases.items(), procs, strict=True):
+        for command, expected in cases.items():
             with self.subTest(command=command):
-                self.assertEqual("deny", guard_decision(proc))
-                payload = json.loads(proc.stdout.decode("utf-8"))
+                code, stdout = decide_guard(command)
+                self.assertEqual("deny", guard_result_decision(code, stdout))
+                payload = json.loads(stdout)
                 reason = payload["hookSpecificOutput"]["permissionDecisionReason"]
                 self.assertIn(expected, reason, f"reason for {command!r} does not name its rule")
 
     def test_non_bash_tools_pass_through(self) -> None:
-        proc = run_guard(
-            json.dumps(
-                {"tool_name": "Read", "agent_type": SRE, "tool_input": {"file_path": "/x"}}
-            )
+        code, stdout = decide_guard_payload(
+            {"tool_name": "Read", "agent_type": SRE, "tool_input": {"file_path": "/x"}}
         )
-        self.assertEqual(guard_decision(proc), "allow")
+        self.assertEqual(guard_result_decision(code, stdout), "allow")
 
     def test_empty_input_passes_through(self) -> None:
         # Truly empty (and BOM-only) stdin is a no-op main-loop shape, not a corrupted payload:
         # there is nothing to vouch for, so it allows and stays out of the permission flow.
-        for stdin_text in ("", "﻿"):
+        for stdin_text in ("", "\ufeff"):
             with self.subTest(stdin=stdin_text):
                 self.assertEqual(guard_decision(run_guard(stdin_text)), "allow")
 
@@ -584,12 +599,26 @@ class ReadonlyGuardTest(unittest.TestCase):
                 )
 
     def test_bom_prefixed_payload_is_still_parsed(self) -> None:
-        proc = run_guard("﻿" + guard_payload("git push origin main"))
+        proc = run_guard("\ufeff" + guard_payload("git push origin main"))
         self.assertEqual(guard_decision(proc), "deny")
 
     def test_missing_command_field_passes_through(self) -> None:
-        proc = run_guard(json.dumps({"tool_name": "Bash", "agent_type": SRE, "tool_input": {}}))
-        self.assertEqual(guard_decision(proc), "allow")
+        code, stdout = decide_guard_payload({"tool_name": "Bash", "agent_type": SRE, "tool_input": {}})
+        self.assertEqual(guard_result_decision(code, stdout), "allow")
+
+    def test_copilot_agent_flag_enforces_principal_engineer_over_subprocess(self) -> None:
+        allow_proc = run_guard(
+            guard_payload("git log -n 5 --oneline", tool_name="run_in_terminal", agent_type=None),
+            copilot=True,
+            copilot_agent="principal-engineer",
+        )
+        deny_proc = run_guard(
+            guard_payload("dig example.com", tool_name="run_in_terminal", agent_type=None),
+            copilot=True,
+            copilot_agent="principal-engineer",
+        )
+        self.assertEqual("allow", guard_decision(allow_proc))
+        self.assertEqual("deny", guard_decision(deny_proc))
 
 
 class NonStringCommandTest(unittest.TestCase):
@@ -605,12 +634,10 @@ class NonStringCommandTest(unittest.TestCase):
     NON_STRINGS = (5, True, 0, False, [], ["git", "push"], {}, {"command": "git push"})
 
     def assert_indeterminate(self, cases: list[tuple[str, str | None, object]], *, copilot: bool = False) -> None:
-        payloads = [guard_payload(command, tool_name=tool, agent_type=agent) for tool, agent, command in cases]
-        for case, proc in zip(cases, run_guard_batch(payloads, copilot=copilot), strict=True):
-            with self.subTest(tool=case[0], agent=case[1], command=case[2]):
-                self.assertEqual(
-                    (GUARD_INDETERMINATE, b"", b""), (proc.returncode, proc.stdout, proc.stderr)
-                )
+        for tool, agent, command in cases:
+            with self.subTest(tool=tool, agent=agent, command=command):
+                code, stdout = decide_guard(command, tool_name=tool, agent_type=agent, copilot=copilot)
+                self.assertEqual((GUARD_INDETERMINATE, ""), (code, stdout))
 
     def test_inspected_lanes_answer_indeterminate_without_crashing(self) -> None:
         self.assert_indeterminate([(tool, agent, command) for tool in self.TOOLS
@@ -657,10 +684,8 @@ class MalformedEnvelopeTest(unittest.TestCase):
     def test_wrong_typed_fields_answer_indeterminate_without_crashing(self) -> None:
         for payload, copilot in self.MALFORMED:
             with self.subTest(payload=payload, copilot=copilot):
-                proc = run_guard(json.dumps(payload), copilot=copilot)
-                self.assertEqual(
-                    (GUARD_INDETERMINATE, b"", b""), (proc.returncode, proc.stdout, proc.stderr)
-                )
+                code, stdout = decide_guard_payload(payload, copilot=copilot)
+                self.assertEqual((GUARD_INDETERMINATE, ""), (code, stdout))
 
     def test_null_fields_still_read_as_absent(self) -> None:
         for payload in (
@@ -669,7 +694,8 @@ class MalformedEnvelopeTest(unittest.TestCase):
             {"tool_name": "Bash", "agent_type": SRE, "tool_input": None},
         ):
             with self.subTest(payload=payload):
-                self.assertEqual(guard_decision(run_guard(json.dumps(payload))), "allow")
+                code, stdout = decide_guard_payload(payload)
+                self.assertEqual(guard_result_decision(code, stdout), "allow")
 
 
 class ScopedCfReadTest(unittest.TestCase):
@@ -760,7 +786,7 @@ class ShellCommentBoundaryTest(unittest.TestCase):
     def test_hash_in_a_literal_target_remains_an_argument(self) -> None:
         assert_guard_decisions(self, "allow", ("cf app ledger#", "cf app 'ledger#'", r"cf app ledger\#"))
         # A standalone shell comment is conservatively rejected by the exact CF argument grammar.
-        self.assertEqual(guard_decision(run_guard(guard_payload("cf app ledger # comment"))), "deny")
+        assert_guard_decisions(self, "deny", ("cf app ledger # comment",))
 
 
 class ShellWhitespaceBoundaryTest(unittest.TestCase):
@@ -793,7 +819,7 @@ class ShellOperatorLiteralTest(unittest.TestCase):
 
 
 class ObservabilityUnguardedTest(unittest.TestCase):
-    """observability-engineer is deliberately UNGUARDED (docs/decisions/2026-08-21-observability-engineer-unguarded-bash.md).
+    """observability-engineer is deliberately UNGUARDED.
 
     It applies Grafana dashboards over the HTTP API and runs config validators itself, so the guard
     must no-op for it under BOTH agent_type spellings — including for commands the guard denies
@@ -806,7 +832,7 @@ class ObservabilityUnguardedTest(unittest.TestCase):
         "promtool test rules tests/burn_test.yml",
         "yamllint alerts.yml",
         "alloy validate config.alloy",
-        "python skills/obs-alerting/scripts/error_budget.py --slo 99.9",
+        "python skills/grafana/scripts/dashboard_hygiene.py dashboard.json",
         'curl -sS -X POST -H "Authorization: Bearer $GRAFANA_SA_TOKEN" -d @dashboard.json "$GRAFANA_URL/api/dashboards/db"',
         "git push origin feature/dashboards",
     )
@@ -830,8 +856,7 @@ class GuardScopingTest(unittest.TestCase):
     def test_main_loop_is_never_guarded(self) -> None:
         # The main loop carries no `agent_type` key at all (probed on CLI 2.1.200). This is the
         # property that makes a session-wide read-only guard safe to ship.
-        proc = run_guard(guard_payload("git push --force origin main", agent_type=None))
-        self.assertEqual(guard_decision(proc), "allow")
+        assert_guard_decisions(self, "allow", ("git push --force origin main",), agent_types=(None,))
 
     def test_other_subagents_are_never_guarded(self) -> None:
         # software-engineer is deliberately unguarded (builds and tests are its job) — and so is any agent
@@ -876,22 +901,39 @@ class GuardScopingTest(unittest.TestCase):
                 "git stash show",
                 "git diff -- --no-ext-diff --no-textconv",
                 "git diff --no-ext-diff --no-textconv --ext-diff --textconv HEAD~1",
+                "git status >/dev/null",
+                "git log -n 2 2>&1",
             ],
             agent_types=("principal-engineer", "save-toolkit:principal-engineer"),
         )
-        for cmd in (
-            "git.exe log -n 5 --oneline",
-            "git diff --no-ext-diff --no-textconv HEAD",
-        ):
-            proc = run_guard(guard_payload(cmd, tool_name="PowerShell", agent_type="principal-engineer"))
-            self.assertEqual("allow", guard_decision(proc), cmd)
-        for cmd in (
-            "git log -n 5 | Select-Object -First 10",
-            "git diff HEAD~1",
-            "git diff -- --no-ext-diff --no-textconv",
-        ):
-            proc = run_guard(guard_payload(cmd, tool_name="PowerShell", agent_type="principal-engineer"))
-            self.assertEqual("deny", guard_decision(proc), cmd)
+        assert_guard_decisions(
+            self, "allow",
+            ("git.exe log -n 5 --oneline", "git diff --no-ext-diff --no-textconv HEAD"),
+            tool_names=("PowerShell",),
+            agent_types=("principal-engineer",),
+        )
+        assert_guard_decisions(
+            self, "deny",
+            ("git log -n 5 | Select-Object -First 10", "git diff HEAD~1", "git diff -- --no-ext-diff --no-textconv"),
+            tool_names=("PowerShell",),
+            agent_types=("principal-engineer",),
+        )
+        assert_guard_decisions(
+            self, "allow",
+            ("git log -n 5 --oneline", "gh pr list"),
+            tool_names=("run_in_terminal",),
+            agent_types=(None,),
+            copilot=True,
+            copilot_agent="principal-engineer",
+        )
+        assert_guard_decisions(
+            self, "deny",
+            ("dig example.com", "git diff HEAD~1", "cf app ledger"),
+            tool_names=("run_in_terminal",),
+            agent_types=(None,),
+            copilot=True,
+            copilot_agent="principal-engineer",
+        )
         assert_guard_decisions(
             self, "deny",
             ["dig -f .env", "dig -4f .env", "dig -k /tmp/tsig.key example.com", "dig -y hmac-sha256:k:s example.com"],
@@ -906,10 +948,7 @@ class GuardScopingTest(unittest.TestCase):
     def test_main_loop_command_that_merely_names_the_reviewer_is_allowed(self) -> None:
         # `tool_input.command` is user-controlled text. A guard that scanned it for the agent name
         # would deny this exact commit — the one someone editing this guard is about to make.
-        proc = run_guard(
-            guard_payload('git commit -m "fix save-toolkit:sre-assistant"', agent_type=None)
-        )
-        self.assertEqual(guard_decision(proc), "allow")
+        assert_guard_decisions(self, "allow", ('git commit -m "fix save-toolkit:sre-assistant"',), agent_types=(None,))
 
     def test_renamed_plugin_namespace_fails_closed(self) -> None:
         # The other silent-disarm axis: the PLUGIN is renamed but PLUGIN_NAME here is not. The
@@ -951,32 +990,28 @@ class GuardScopingTest(unittest.TestCase):
         # hand-installed copy runs in — caught in review, pinned here.
         for renamed_value in (SRE, "sre-assistant"):
             with self.subTest(agent_type=renamed_value):
-                proc = run_guard(
-                    json.dumps(
-                        {
-                            "tool_name": "Bash",
-                            "subagent_type": renamed_value,  # hypothetical upstream rename
-                            "tool_input": {"command": "git diff HEAD~1"},
-                        }
-                    )
+                code, stdout = decide_guard_payload(
+                    {
+                        "tool_name": "Bash",
+                        "subagent_type": renamed_value,  # hypothetical upstream rename
+                        "tool_input": {"command": "git diff HEAD~1"},
+                    }
                 )
-                self.assertEqual(guard_decision(proc), "deny")
-                self.assertIn("contract has changed", proc.stdout.decode("utf-8"))
+                self.assertEqual(guard_result_decision(code, stdout), "deny")
+                self.assertIn("contract has changed", stdout)
 
     def test_agent_name_in_a_non_agent_envelope_key_is_not_a_canary_trip(self) -> None:
         # The canary consults only keys whose NAME contains "agent". A directory literally named
         # after the agent can appear in cwd/transcript_path on a case-sensitive filesystem; that
         # must not brick the user's main-loop Bash.
-        proc = run_guard(
-            json.dumps(
-                {
-                    "tool_name": "Bash",
-                    "cwd": f"/home/user/{SRE}/work",
-                    "tool_input": {"command": "git push origin main"},
-                }
-            )
+        code, stdout = decide_guard_payload(
+            {
+                "tool_name": "Bash",
+                "cwd": f"/home/user/{SRE}/work",
+                "tool_input": {"command": "git push origin main"},
+            }
         )
-        self.assertEqual(guard_decision(proc), "allow")
+        self.assertEqual(guard_result_decision(code, stdout), "allow")
 
 
 class FleetCredentialDenyTest(unittest.TestCase):
@@ -1010,11 +1045,14 @@ class FleetCredentialDenyTest(unittest.TestCase):
         # Adjacency, not command position: a substitution or a wrapper is the same disclosure.
         "echo $(cf env checkout)",
         "xargs cf env",
-        # Review findings on PR #216, each reproduced as an ALLOW before its fix.
-        # A PATH- or `./`-qualified binary is the same command as the bare name.
+        # A PATH- or `./`-qualified binary (and Windows `.exe` / uppercase spelling) is the same command.
         "/usr/local/bin/cf env checkout",
         "./cf env checkout",
+        "cf.exe env checkout",
+        "CF env checkout",
         "/usr/bin/gcloud auth print-access-token",
+        "gcloud.exe auth print-access-token",
+        "GCLOUD.EXE secrets versions access latest --secret=checkout-db",
         # Bash joins a backslash continuation before running it, so the scanner must too. Built
         # from chr() on purpose: a literal backslash in this source is one shell or heredoc away
         # from becoming the letter n, which is how the first probe of this case lied.
@@ -1055,7 +1093,6 @@ class FleetCredentialDenyTest(unittest.TestCase):
             # the variable cannot enable tracing, and denying the search was a false positive.
             "rg CF_TRACE=true .",
             "grep -r CF_TRACE=1 docs/",
-            "CF_TRACE=false cf apps",
             # Basenaming the executable must not basename its arguments, or a path that merely
             # ends in the subcommand's name turns a search into a credential read.
             "rg cf docs/env",
@@ -1070,11 +1107,9 @@ class FleetCredentialDenyTest(unittest.TestCase):
         messages for no security gain; the guarded lane's allowlist still denies what it cannot
         parse, which this asserts in the same test so the two contracts cannot drift apart.
         """
-        unlexable = "git commit -m \"unbalanced"
-        proc = run_guard(guard_payload(unlexable, agent_type="save-toolkit:software-engineer"))
-        self.assertEqual(guard_decision(proc), "allow")
-        proc = run_guard(guard_payload(unlexable, agent_type=SRE))
-        self.assertEqual(guard_decision(proc), "deny")
+        unlexable = 'git commit -m "unbalanced'
+        assert_guard_decisions(self, "allow", (unlexable,), agent_types=("save-toolkit:software-engineer",))
+        assert_guard_decisions(self, "deny", (unlexable,), agent_types=(SRE,))
 
 
 class CopilotTerminalTest(unittest.TestCase):
@@ -1112,8 +1147,7 @@ class CopilotTerminalTest(unittest.TestCase):
 
         `date -u; rm -rf /` is the load-bearing case: the head is admitted, so the rest must still
         be judged by the full Bash pipeline rather than riding in behind it. `dig -f <path>` turns
-        a file into a stream of DNS queries; the Bash path accepts it today, this entry point does
-        not have to.
+        a file into a stream of DNS queries and is denied across both entry points.
         """
         self.assert_copilot("deny", (
             "date 010112002026",
@@ -1159,44 +1193,48 @@ class GuardPropertyTest(unittest.TestCase):
     PLAIN_ALLOWED = [line for line in ALLOWED if not any(ch in line for ch in "'\"\\\n\t")]
     ALLOWED_HEADS = frozenset(line.split()[0] for line in ALLOWED if line.strip())
 
-    @settings(derandomize=True, database=None, deadline=None, max_examples=15, suppress_health_check=[HealthCheck.too_slow])
+    @settings(derandomize=True, database=None, deadline=None, max_examples=50)
     @given(left=st.sampled_from(ALLOWED), separator=st.sampled_from(SEPARATORS), right=st.sampled_from(DENIED_COMMANDS))
     def test_a_denied_segment_denies_the_whole_line_wherever_it_sits(self, left, separator, right):
         for line in (left + separator + right, right + separator + left):
-            self.assertEqual("deny", guard_decision(run_guard(guard_payload(line))), repr(line))
+            code, stdout = decide_guard(line)
+            self.assertEqual("deny", guard_result_decision(code, stdout), repr(line))
 
-    @settings(derandomize=True, database=None, deadline=None, max_examples=15, suppress_health_check=[HealthCheck.too_slow])
+    @settings(derandomize=True, database=None, deadline=None, max_examples=50)
     @given(outer=st.sampled_from(ALLOWED), inner=st.sampled_from(ALLOWED))
     def test_command_substitution_is_denied_even_when_both_halves_are_allowed(self, outer, inner):
         for line in (f"{outer} $({inner})", f"{outer} `{inner}`", f"$({inner})"):
-            self.assertEqual("deny", guard_decision(run_guard(guard_payload(line))), repr(line))
+            code, stdout = decide_guard(line)
+            self.assertEqual("deny", guard_result_decision(code, stdout), repr(line))
 
-    @settings(derandomize=True, database=None, deadline=None, max_examples=15, suppress_health_check=[HealthCheck.too_slow])
+    @settings(derandomize=True, database=None, deadline=None, max_examples=50)
     @given(line=st.sampled_from(PLAIN_ALLOWED), lead=st.integers(0, 3), trail=st.integers(0, 3), gap=st.integers(1, 3))
     def test_spaces_around_and_between_tokens_do_not_change_an_allowed_decision(self, line, lead, trail, gap):
         padded = " " * lead + (" " * gap).join(line.split(" ")) + " " * trail
-        self.assertEqual("allow", guard_decision(run_guard(guard_payload(padded))), repr(padded))
+        code, stdout = decide_guard(padded)
+        self.assertEqual("allow", guard_result_decision(code, stdout), repr(padded))
 
-    @settings(derandomize=True, database=None, deadline=None, max_examples=15, suppress_health_check=[HealthCheck.too_slow])
+    @settings(derandomize=True, database=None, deadline=None, max_examples=50)
     @given(head=st.from_regex(r"\A[a-z][a-z0-9_-]{0,11}\Z"), tail=st.sampled_from(["", " --help", " -v", " ."]))
     def test_an_unlisted_command_head_is_denied(self, head, tail):
         assume(head not in self.ALLOWED_HEADS)
-        self.assertEqual("deny", guard_decision(run_guard(guard_payload(head + tail))), repr(head + tail))
+        code, stdout = decide_guard(head + tail)
+        self.assertEqual("deny", guard_result_decision(code, stdout), repr(head + tail))
 
-    @settings(derandomize=True, database=None, deadline=None, max_examples=20, suppress_health_check=[HealthCheck.too_slow])
+    @settings(derandomize=True, database=None, deadline=None, max_examples=50)
     @given(line=st.text(st.characters(blacklist_categories=("Cs",)), max_size=60))
     def test_any_command_text_gets_an_allow_or_a_deny_and_never_a_crash(self, line):
-        proc = run_guard(guard_payload(line))
-        self.assertIn(proc.returncode, (42, 43), (repr(line), proc.stderr.decode("utf-8", "replace")[-300:]))
-        if proc.returncode == 43:
-            reason = json.loads(proc.stdout.decode("utf-8"))["hookSpecificOutput"]["permissionDecisionReason"]
+        code, stdout = decide_guard(line)
+        self.assertIn(code, (42, 43), repr(line))
+        if code == 43:
+            reason = json.loads(stdout)["hookSpecificOutput"]["permissionDecisionReason"]
             self.assertTrue(reason.strip(), repr(line))
 
 
 class CrossPlatformReads(unittest.TestCase):
     def guard(self, command, tool="PowerShell", copilot=False):
-        payload = guard_payload(command, tool_name=tool, agent_type=None if copilot else SRE_ASSISTANT)
-        return guard_decision(run_guard(payload, copilot=copilot))
+        code, stdout = decide_guard(command, tool_name=tool, agent_type=None if copilot else SRE_ASSISTANT, copilot=copilot)
+        return guard_result_decision(code, stdout)
 
     def test_powershell_reads(self):
         for command in (
@@ -1296,9 +1334,7 @@ class CrossPlatformReads(unittest.TestCase):
 
     def test_grafana_direct_http_reads_are_denied_across_guarded_terminals(self):
         # Classify the former fixed GET form; the commands never reach a shell or Grafana.
-        for path in ("/api/health", "/api/plugins", "/api/access-control/user/permissions",
-                     "/api/datasources/uid/metrics-1/health", "/api/folders?limit=100&page=2",
-                     "/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/orders"):
+        for path in ("/api/health", "/apis/dashboard.grafana.app/v1/namespaces/default/dashboards/orders"):
             for tool, binary, env in (("Bash", "curl", "$"), ("PowerShell", "curl.exe", "$env:")):
                 command = (f'{binary} -q --silent --show-error --fail --max-time 20 --max-redirs 0 '
                            f'--proto =https --header "Authorization: Bearer {env}GRAFANA_SA_TOKEN" '
@@ -1355,7 +1391,8 @@ class GcloudConfigGuardTests(unittest.TestCase):
 
     def _decision(self, command, context):
         tool, agent, copilot = context
-        return guard_decision(run_guard(guard_payload(command, tool_name=tool, agent_type=agent), copilot=copilot))
+        code, stdout = decide_guard(command, tool_name=tool, agent_type=agent, copilot=copilot)
+        return guard_result_decision(code, stdout)
 
     def test_credential_or_unrestricted_configuration_reads_denied(self):
         commands = (

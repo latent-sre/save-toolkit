@@ -24,10 +24,12 @@ import sys
 import tempfile
 import time
 import zlib
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from http.client import HTTPMessage
 from pathlib import Path
+from typing import IO, Any, NoReturn, TextIO, overload
 from urllib.error import HTTPError
 from urllib.parse import quote, quote_plus, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
@@ -65,7 +67,7 @@ PNG_FORMATS = {0: (1, (1, 2, 4, 8, 16)), 2: (3, (8, 16)), 3: (1, (1, 2, 4, 8)),
                4: (2, (8, 16)), 6: (4, (8, 16))}
 ADAM7_PASSES = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
                 (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
-TEMPLATE =re.compile(r"\$(?:[A-Za-z_]|\{)|\[\[[A-Za-z_][^\]]*\]\]")
+TEMPLATE = re.compile(r"\$(?:[A-Za-z_]|\{)|\[\[[A-Za-z_][^\]]*\]\]")
 MACRO = re.compile(r"\$\{([^}]+)\}|\$([A-Za-z_][A-Za-z0-9_]*)")
 # Grafana's Prometheus backend expands these from the request's intervalMs, time range and the
 # datasource scrape interval; the expanded value can differ from the panel's.
@@ -86,17 +88,48 @@ class SafeError(Exception):
     separates authentication, permission, missing-resource and server failures.
     """
 
-    def __init__(self, code, status=None):
+    def __init__(self, code: str, status: int | None = None) -> None:
         super().__init__(code)
-        self.status = status if isinstance(status, int) and not isinstance(status, bool) else None
+        self.status: int | None = status if isinstance(status, int) and not isinstance(status, bool) else None
 
 
 class _Parser(argparse.ArgumentParser):
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         raise SafeError("invalid_arguments")
 
 
-def parse_args(argv):
+@dataclass
+class Args:
+    command: str = ""
+    uid: str | None = None
+    panel: int | None = None
+    datasource: str | None = None
+    kind: str | None = None
+    from_ms: int | None = None
+    to_ms: int | None = None
+    mode: str | None = None
+    output: str | None = None
+    interval_ms: int | None = None
+    rate_interval_ms: int | None = None
+    expr: str | None = None
+    expr_base64: str | None = None
+    original_expr: str = ""
+    substitutions: dict[str, str] = field(default_factory=dict)
+    backend_expanded: list[str] = field(default_factory=list)
+    query: str | None = None
+    page: int | None = None
+    folder_uid: str | None = None
+    tag: str | None = None
+    group_next_token: str | None = None
+    dashboard_uid: str | None = None
+    id: str | None = None
+    variables: list[str] = field(default_factory=list)
+    encoded_variables: list[str] = field(default_factory=list)
+    width: int | None = None
+    height: int | None = None
+
+
+def parse_args(argv: Sequence[str]) -> Args:
     """Validate exact read-only CLI grammar without printing rejected input."""
     parser = _Parser(add_help=False, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -136,11 +169,11 @@ def parse_args(argv):
     render.add_argument("--panel", type=int, required=True)
     render.add_argument("--from", dest="from_ms", type=int, required=True)
     render.add_argument("--to", dest="to_ms", type=int, required=True)
-    render.add_argument("--var", dest="variables", action="append", default=[])
-    render.add_argument("--var-base64", dest="encoded_variables", action="append", default=[])
+    render.add_argument("--var", dest="variables", action="append", default=argparse.SUPPRESS)
+    render.add_argument("--var-base64", dest="encoded_variables", action="append", default=argparse.SUPPRESS)
     render.add_argument("--width", type=int)
     render.add_argument("--height", type=int)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv, namespace=Args())
     expected = {"dashboard": {"--uid"}, "query": {"--datasource", "--kind", "--from", "--to", "--expr"},
                 "search": set(), "alerts": set(), "annotations": {"--from", "--to"}, "silences": set(),
                 "render": {"--uid", "--panel", "--from", "--to"}}[args.command]
@@ -152,14 +185,14 @@ def parse_args(argv):
         if getattr(args, name, None) is not None:
             expected.add("--" + name.replace("_", "-"))
     # Separate named flags, each exactly once except a repeated --var; no positional or --flag=value variants.
-    variables = getattr(args, "variables", [])
-    encoded_variables = getattr(args, "encoded_variables", [])
+    variables = args.variables
+    encoded_variables = args.encoded_variables
     wanted = (dict.fromkeys(expected, 1) | ({"--var": len(variables)} if variables else {})
               | ({"--var-base64": len(encoded_variables)} if encoded_variables else {}))
     flags = argv[1::2]
     if len(argv) % 2 != 1 or {flag: flags.count(flag) for flag in flags} != wanted:
         raise SafeError("invalid_arguments")
-    uids = [getattr(args, name, None) for name in ("uid", "datasource", "folder_uid", "dashboard_uid")]
+    uids = (args.uid, args.datasource, args.folder_uid, args.dashboard_uid)
     if any(uid is not None and not UID.fullmatch(uid) for uid in uids):
         raise SafeError("invalid_arguments")
     if args.command == "search" and (
@@ -173,11 +206,12 @@ def parse_args(argv):
         raise SafeError("invalid_arguments")
     if args.command == "silences" and args.id is not None and not SILENCE_ID.fullmatch(args.id):
         raise SafeError("invalid_arguments")
-    if getattr(args, "panel", None) is not None and not 1 <= args.panel <= 2**31 - 1:
+    if args.panel is not None and not 1 <= args.panel <= 2**31 - 1:
         raise SafeError("invalid_arguments")
     limit = MAX_RENDER_RANGE_MS if args.command == "render" else MAX_RANGE_MS
     if args.command in ("query", "annotations", "render") and (
-            not 0 <= args.from_ms < args.to_ms <= 253402300799999 or args.to_ms - args.from_ms > limit):
+            args.from_ms is None or args.to_ms is None
+            or not 0 <= args.from_ms < args.to_ms <= 253402300799999 or args.to_ms - args.from_ms > limit):
         raise SafeError("invalid_arguments")
     if args.command == "render" and (len(variables) + len(encoded_variables) > MAX_VARIABLES
                                      or not all(VARIABLE.fullmatch(item) for item in variables)):
@@ -185,14 +219,16 @@ def parse_args(argv):
     if args.command == "render":
         # Preserve order across literal and encoded values, including repeated
         # names Grafana uses for multi-selection. Encoding is transport only.
-        args.variables = [value if flag == '--var' else _decode_render_variable(value)
+        args.variables = [value if flag == "--var" else _decode_render_variable(value)
                           for flag, value in zip(argv[1::2], argv[2::2], strict=True)
-                          if flag in ('--var', '--var-base64')]
+                          if flag in ("--var", "--var-base64")]
         args.width = RENDER_WIDTH if args.width is None else args.width
         args.height = RENDER_HEIGHT if args.height is None else args.height
         if not MIN_RENDER_WIDTH <= args.width <= MAX_RENDER_WIDTH or not MIN_RENDER_HEIGHT <= args.height <= MAX_RENDER_HEIGHT:
             raise SafeError("invalid_arguments")
     if args.command == "query":
+        if args.from_ms is None or args.to_ms is None:
+            raise SafeError("invalid_arguments")
         minimum_interval = max(1000, math.ceil((args.to_ms - args.from_ms) / MAX_DATA_POINTS))
         if ((args.interval_ms is not None and not minimum_interval <= args.interval_ms <= MAX_RANGE_MS)
                 or (args.rate_interval_ms is not None and (
@@ -210,7 +246,7 @@ def parse_args(argv):
                 args.expr = raw.decode("utf-8", errors="strict")
             except (ValueError, UnicodeError):
                 raise SafeError("invalid_arguments") from None
-        if not args.expr.strip() or len(args.expr) > MAX_EXPRESSION:
+        if args.expr is None or not args.expr.strip() or len(args.expr) > MAX_EXPRESSION:
             raise SafeError("unresolved_or_invalid_expression")
         # Multi-line PromQL/LogQL is whitespace to the backend; other control characters are refused.
         if any(ord(char) < 32 and char not in "\t\n\r" for char in args.expr):
@@ -224,36 +260,38 @@ def parse_args(argv):
     return args
 
 
-def _decode_render_variable(value):
+def _decode_render_variable(value: str) -> str:
     """Decode one bounded scalar name=value without loosening literal argv rules."""
     try:
         if len(value) > 624:
             raise ValueError()
         raw = base64.b64decode(value, validate=True)
-        if base64.b64encode(raw).decode('ascii') != value:
+        if base64.b64encode(raw).decode("ascii") != value:
             raise ValueError()
-        decoded = raw.decode('utf-8', errors='strict')
-        name, separator, literal = decoded.partition('=')
+        decoded = raw.decode("utf-8", errors="strict")
+        name, separator, literal = decoded.partition("=")
         if not separator or not valid_variable(name, literal):
             raise ValueError()
         return decoded
     except (ValueError, UnicodeError):
-        raise SafeError('invalid_arguments') from None
+        raise SafeError("invalid_arguments") from None
 
 
-def valid_variable(name, value):
+def valid_variable(name: str, value: str) -> bool:
     """One scalar dashboard variable: an identifier name and 1-100 printable characters."""
     return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name) is not None and 1 <= len(value) <= 100 and value.isprintable()
 
 
-def _resolve_expression(args):
+def _resolve_expression(args: Args) -> str:
     """Substitute explicit interval inputs; leave the other exact built-ins to the Prometheus backend.
 
     Loki keeps local range substitution and needs an explicit interval, as before.
     """
+    if args.from_ms is None or args.to_ms is None or args.expr is None:
+        raise SafeError("invalid_arguments")
     milliseconds = args.to_ms - args.from_ms
     seconds = str(milliseconds // 1000) + (f".{milliseconds % 1000:03d}".rstrip("0") if milliseconds % 1000 else "")
-    replacements = {}
+    replacements: dict[str, str] = {}
     if args.kind == "loki":
         replacements = {"__range": f"{milliseconds // 1000}s" if milliseconds % 1000 == 0 else f"{milliseconds}ms",
                         "__range_s": seconds, "__range_ms": str(milliseconds)}
@@ -263,7 +301,7 @@ def _resolve_expression(args):
         replacements.update({"__rate_interval": f"{args.rate_interval_ms}ms",
                              "__rate_interval_ms": str(args.rate_interval_ms)})
 
-    def replace(match):
+    def replace(match: re.Match[str]) -> str:
         name = match.group(1) or match.group(2)
         replacement = replacements.get(name)
         if replacement is None:
@@ -276,7 +314,7 @@ def _resolve_expression(args):
     return MACRO.sub(replace, args.expr)
 
 
-def _settings_file():
+def _settings_file() -> Path | None:
     """The per-user file in the home directory, never a path relative to the workspace."""
     try:
         path = Path.home() / ".config" / "save-toolkit" / "grafana.env"
@@ -286,12 +324,12 @@ def _settings_file():
     return path if path.is_absolute() else None
 
 
-def _private(info, uid):
+def _private(info: os.stat_result, uid: int) -> bool:
     """POSIX: owned by this user, with no group or other permission bits."""
     return info.st_uid == uid and not info.st_mode & 0o077
 
 
-def _settings(environ, path):
+def _settings(environ: Mapping[str, str], path: Path | None) -> Mapping[str, str]:
     """The environment when it names any Grafana setting, even empty; otherwise the per-user file."""
     if path is None or any(name in environ for name in SETTINGS):
         return environ
@@ -303,7 +341,7 @@ def _settings(environ, path):
         if not nofollow:
             before = os.lstat(path)
             if (not stat.S_ISREG(before.st_mode)
-                    or getattr(before, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                    or getattr(before, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)):
                 raise SafeError("invalid_settings_file")
         descriptor = os.open(path, flags)
     except FileNotFoundError:
@@ -315,7 +353,7 @@ def _settings(environ, path):
             info = os.fstat(descriptor)
             if not stat.S_ISREG(info.st_mode) or (before is not None and not os.path.samestat(before, info)):
                 raise SafeError("invalid_settings_file")
-            if os.name == "posix" and not _private(info, os.getuid()):
+            if sys.platform != "win32" and os.name == "posix" and not _private(info, os.getuid()):
                 raise SafeError("insecure_settings_file")
             raw = handle.read(MAX_SETTINGS_FILE + 1)
     except OSError:
@@ -323,7 +361,7 @@ def _settings(environ, path):
     try:
         if len(raw) > MAX_SETTINGS_FILE:
             raise ValueError()
-        settings = {}
+        settings: dict[str, str] = {}
         for line in raw.decode("utf-8-sig").splitlines():
             if not line.strip() or line.lstrip().startswith("#"):
                 continue
@@ -339,9 +377,17 @@ def _settings(environ, path):
     return settings
 
 
-def _reject_constant(name):
+def _reject_constant(name: str) -> NoReturn:
     """json.loads hook: NaN and Infinity are not JSON numbers; refuse them rather than return floats."""
     raise ValueError("non-standard JSON constant")
+
+
+def _parse_finite_float(text: str) -> float:
+    """json.loads hook: refuse overflowed floats (such as 1e999 -> inf) at ingress."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("non-finite JSON number")
+    return value
 
 
 @dataclass(frozen=True)
@@ -354,7 +400,13 @@ class _Connection:
     authorization: str
     organization: int
 
-    def read(self, path, body=None, expect=dict):
+    @overload
+    def read(self, path: str, body: dict[str, Any] | None = None, expect: type[dict[str, Any]] = dict) -> dict[str, Any]: ...
+
+    @overload
+    def read(self, path: str, body: dict[str, Any] | None = None, *, expect: type[list[Any]]) -> list[Any]: ...
+
+    def read(self, path: str, body: dict[str, Any] | None = None, expect: type[Any] = dict) -> Any:
         """GET a fixed API path, or POST a JSON body to it; return its JSON `expect` or raise SafeError."""
         headers = {"Accept": "application/json", "Authorization": self.authorization,
                    "X-Grafana-Org-Id": str(self.organization)}
@@ -375,18 +427,18 @@ class _Connection:
         if len(raw) > MAX_RESPONSE:
             raise SafeError("response_too_large")
         try:
-            result = json.loads(raw, parse_constant=_reject_constant)
+            result = json.loads(raw, parse_constant=_reject_constant, parse_float=_parse_finite_float)
         except (ValueError, UnicodeError, RecursionError):
             raise SafeError("invalid_response") from None
         if not isinstance(result, expect):
             raise SafeError("invalid_response")
         return result
 
-    def items(self, path):
+    def items(self, path: str) -> list[dict[str, Any]]:
         """A list endpoint: every item is an object, and none names another organization."""
         return _items(self.read(path, expect=list), self.organization)
 
-    def image(self, path, width=RENDER_WIDTH, height=RENDER_HEIGHT):
+    def image(self, path: str, width: int = RENDER_WIDTH, height: int = RENDER_HEIGHT) -> bytes:
         """GET one bounded PNG at the requested render size; return its bytes or raise SafeError."""
         request = Request(self.base + path, headers={"Accept": "image/png", "Authorization": self.authorization,
                                                      "X-Grafana-Org-Id": str(self.organization)}, method="GET")
@@ -408,7 +460,7 @@ class _Connection:
         return raw
 
 
-def _png_chunks(raw):
+def _png_chunks(raw: bytes) -> Iterator[tuple[bytes, memoryview]]:
     """Yield complete, checksum-verified chunks through the final IEND."""
     if not raw.startswith(PNG_SIGNATURE):
         raise SafeError("invalid_image")
@@ -429,7 +481,7 @@ def _png_chunks(raw):
     raise SafeError("invalid_image")  # truncated chunk or missing IEND
 
 
-def _validate_png(raw, width, height):
+def _validate_png(raw: bytes, width: int, height: int) -> None:
     """Validate the critical PNG chunks and image data, skipping ancillary metadata."""
     chunks = _png_chunks(raw)
     kind, header = next(chunks)
@@ -469,10 +521,10 @@ def _validate_png(raw, width, height):
     _validate_png_scanlines(compressed, width, height, depth * samples, interlace)
 
 
-def _validate_png_scanlines(compressed, width, height, bits_per_pixel, interlace):
+def _validate_png_scanlines(compressed: bytearray, width: int, height: int, bits_per_pixel: int, interlace: int) -> None:
     """Check the filtered raster while limiting zlib output to the declared scanlines plus one byte."""
-    rows = []
-    passes = ADAM7_PASSES if interlace else ((0, 0, 1, 1),)
+    rows: list[tuple[int, int]] = []
+    passes: tuple[tuple[int, int, int, int], ...] = ADAM7_PASSES if interlace else ((0, 0, 1, 1),)
     for x, y, dx, dy in passes:
         pass_width, pass_height = len(range(x, width, dx)), len(range(y, height, dy))
         if pass_width and pass_height:
@@ -493,7 +545,7 @@ def _validate_png_scanlines(compressed, width, height, bits_per_pixel, interlace
         start = end
 
 
-def _items(response, organization):
+def _items(response: list[Any], organization: int) -> list[dict[str, Any]]:
     """List endpoints: every item is an object, and none names another organization."""
     if not all(isinstance(item, dict) for item in response):
         raise SafeError("invalid_response")
@@ -502,7 +554,7 @@ def _items(response, organization):
     return response
 
 
-def _connect(environ, transport):
+def _connect(environ: Mapping[str, str], transport: Callable[..., tuple[int, bytes]]) -> tuple[_Connection, list[str]]:
     """Validate the launcher's settings; return the connection and every credential form to mask."""
     organization = environ.get("GRAFANA_ORG_ID", "")
     if not re.fullmatch(r"[1-9][0-9]{0,18}", organization) or int(organization) > 9223372036854775807:
@@ -540,15 +592,15 @@ def _connect(environ, transport):
     return _Connection(transport, base.rstrip("/"), authorization, int(organization)), secrets
 
 
-def _mask(value, secrets):
-    variants = set()
+def _mask(value: Any, secrets: Sequence[str]) -> Any:
+    variants: set[str] = set()
     for secret in secrets:
         if secret:
             variants.update((secret, quote(secret, safe=""), quote_plus(secret),
                              base64.b64encode(secret.encode("utf-8")).decode("ascii")))
     pattern = re.compile("|".join(re.escape(value) for value in sorted(variants, key=len, reverse=True))) if variants else None
 
-    def clean(item):
+    def clean(item: Any) -> Any:
         if isinstance(item, str):
             item = re.sub(r"(https?://)[^/\s@]+@", r"\1[REDACTED]@", item, flags=re.IGNORECASE)
             return pattern.sub("[REDACTED]", item) if pattern else item
@@ -560,7 +612,6 @@ def _mask(value, secrets):
         if item is None or isinstance(item, bool):
             text = json.dumps(item)
             return "[REDACTED]" if pattern and pattern.search(text) else item
-        # Numbers as Python spells them: a decoded 1e999 is inf, which json.dumps would spell Infinity.
         if isinstance(item, (int, float)):
             text = str(item)
             return "[REDACTED]" if pattern and pattern.search(text) else item
@@ -570,16 +621,18 @@ def _mask(value, secrets):
 
 
 class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self, req: Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage, newurl: str
+    ) -> Request | None:
         raise SafeError("redirect_rejected", code)
 
 
-def http_transport(request, limit=MAX_RESPONSE, timeout=TIMEOUT):
+def http_transport(request: Request, limit: int = MAX_RESPONSE, timeout: int = TIMEOUT) -> tuple[int, bytes]:
     """No ambient proxies, redirects, netrc, custom trust bypass or credential files."""
     opener = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context()), _NoRedirect())
     try:
         with opener.open(request, timeout=timeout) as response:
-            return response.status, response.read(limit + 1)
+            return int(response.status), bytes(response.read(limit + 1))
     except HTTPError as error:
         # Never read/echo HTTP error bodies or exception text (which can contain auth).
         status = error.code
@@ -587,7 +640,7 @@ def http_transport(request, limit=MAX_RESPONSE, timeout=TIMEOUT):
         return status, b""
 
 
-def _app_platform_dashboard(grafana, uid, version):
+def _app_platform_dashboard(grafana: _Connection, uid: str, version: str) -> tuple[dict[str, Any], str, str]:
     """GET one `/apis` dashboard object at `version`; return its spec, metadata and stored version."""
     namespace = "default" if grafana.organization == 1 else f"org-{grafana.organization}"
     resource = grafana.read(f"/apis/dashboard.grafana.app/{version}/namespaces/{namespace}/dashboards/{uid}")
@@ -601,11 +654,12 @@ def _app_platform_dashboard(grafana, uid, version):
     if conversion.get("failed"):
         raise SafeError("dashboard_conversion_failed")
     # A read at the stored version carries no conversion status.
-    stored = conversion.get("storedVersion") if isinstance(conversion.get("storedVersion"), str) else version
+    stored_raw = conversion.get("storedVersion")
+    stored = stored_raw if isinstance(stored_raw, str) else version
     return resource, namespace, stored
 
 
-def _load_dashboard(grafana, uid):
+def _load_dashboard(grafana: _Connection, uid: str) -> dict[str, Any]:
     """Read the legacy model and the stored version; a V2-stored dashboard is read natively.
 
     The legacy read of a V2-stored dashboard is a silent Classic down-conversion (tabs become
@@ -617,7 +671,7 @@ def _load_dashboard(grafana, uid):
     if not isinstance(dashboard, dict) or not isinstance(meta, dict):
         raise SafeError("invalid_dashboard_response")
     stored = meta["apiVersion"].rsplit("/", 1)[-1] if isinstance(meta.get("apiVersion"), str) else ""
-    model = {"format": "classic", "stored_version": None, "storage_check": "not_needed"}
+    model: dict[str, Any] = {"format": "classic", "stored_version": None, "storage_check": "not_needed"}
     if not stored.startswith("v2") and not any(key in dashboard for key in ("elements", "layout", "spec")):
         if dashboard.get("uid") != uid:
             raise SafeError("invalid_dashboard_response")
@@ -645,25 +699,27 @@ def _load_dashboard(grafana, uid):
                       "storage_check": "verified", "panel_view": "mapped_from_v2"}}
 
 
-def _v2_datasource(kind):
+def _v2_datasource(kind: dict[str, Any]) -> dict[str, str]:
     """V2 queries name the datasource type as `group` and the datasource UID as `datasource.name`."""
-    source = kind.get("datasource") if isinstance(kind.get("datasource"), dict) else {}
+    raw_source = kind.get("datasource")
+    source = raw_source if isinstance(raw_source, dict) else {}
     return {key: value for key, value in (("type", kind.get("group")), ("uid", source.get("name"))) if isinstance(value, str)}
 
 
-def _v2_panel(name, element, repeat, context):
+def _v2_panel(name: str, element: Any, repeat: Any, context: list[str]) -> dict[str, Any]:
     if not isinstance(element, dict) or not isinstance(element.get("spec"), dict):
         raise SafeError("invalid_panel_tree")
     body = element["spec"]
-    panel = {"id": body.get("id"), "title": body.get("title"), "_element": name, "_parent_context": context}
+    panel: dict[str, Any] = {"id": body.get("id"), "title": body.get("title"), "_element": name, "_parent_context": context}
     if element.get("kind") == "LibraryPanel":
         panel.update(type="library-panel", libraryPanel=body.get("libraryPanel"))
     elif element.get("kind") == "Panel":
         viz, data = body.get("vizConfig"), body.get("data")
-        if (not isinstance(viz, dict) or not isinstance(viz.get("spec", {}), dict)
-                or not isinstance(data, dict) or not isinstance(data.get("spec"), dict)):
+        if not isinstance(viz, dict) or not isinstance(data, dict) or not isinstance(data.get("spec"), dict):
             raise SafeError("invalid_panel_tree")
         viz_spec, group = viz.get("spec", {}), data["spec"]
+        if not isinstance(viz_spec, dict):
+            raise SafeError("invalid_panel_tree")
         panel.update({key: value for key, value in (
             ("type", viz.get("group")), ("description", body.get("description")),
             ("options", viz_spec.get("options")), ("fieldConfig", viz_spec.get("fieldConfig"))) if value is not None})
@@ -682,7 +738,7 @@ def _v2_panel(name, element, repeat, context):
         for query in queries:
             spec = query.get("spec") if isinstance(query, dict) else None
             data_query = spec.get("query") if isinstance(spec, dict) else None
-            if not isinstance(data_query, dict) or not isinstance(data_query.get("spec", {}), dict):
+            if not isinstance(spec, dict) or not isinstance(data_query, dict) or not isinstance(data_query.get("spec", {}), dict):
                 raise SafeError("invalid_panel_tree")
             panel["targets"].append({**data_query.get("spec", {}), "refId": spec.get("refId", "A"),
                                      "hide": spec.get("hidden") is True, "datasource": _v2_datasource(data_query)})
@@ -693,7 +749,7 @@ def _v2_panel(name, element, repeat, context):
     return panel
 
 
-def v2_panel_view(spec, *, uid=None, version=None):
+def v2_panel_view(spec: dict[str, Any], *, uid: str | None = None, version: Any = None) -> dict[str, Any]:
     """Map a V2 spec onto the Classic panel/target/templating shape the planner and checks read.
 
     Panels keep their numeric `id` plus `_element` (the element name); repeated or variable-scoped
@@ -702,7 +758,8 @@ def v2_panel_view(spec, *, uid=None, version=None):
     elements, layout, variables = spec.get("elements"), spec.get("layout"), spec.get("variables", [])
     if not isinstance(elements, dict) or not isinstance(layout, dict) or not isinstance(variables, list):
         raise SafeError("invalid_panel_tree")
-    panels, pending = [], [(layout, [], 0)]
+    panels: list[dict[str, Any]] = []
+    pending: list[tuple[Any, list[str], int]] = [(layout, [], 0)]
     while pending:
         node, context, depth = pending.pop()
         if (depth > MAX_LAYOUT_DEPTH or not isinstance(node, dict)
@@ -727,25 +784,27 @@ def v2_panel_view(spec, *, uid=None, version=None):
                 scoped = [name for name, value in (("repeat", section["spec"].get("repeat")),
                                                    ("scopedVars", section["spec"].get("variables"))) if value]
                 pending.append((section["spec"].get("layout"), context + scoped, depth + 1))
-    templating = []
+    templating: list[dict[str, Any]] = []
     for variable in variables:
         if (not isinstance(variable, dict) or not isinstance(variable.get("kind"), str)
                 or not isinstance(variable.get("spec"), dict)):
             raise SafeError("invalid_panel_tree")
         body = variable["spec"]
-        item = {key: body[key] for key in ("name", "label", "current", "multi", "includeAll", "allValue", "filters", "hide")
-                if key in body}
-        item["type"] = V2_VARIABLES.get(variable["kind"], "unknown")
+        var_item: dict[str, Any] = {
+            key: body[key] for key in ("name", "label", "current", "multi", "includeAll", "allValue", "filters", "hide")
+            if key in body
+        }
+        var_item["type"] = V2_VARIABLES.get(variable["kind"], "unknown")
         query = body.get("query")
         if isinstance(query, dict):
-            item.update(query=query.get("spec") if isinstance(query.get("spec"), dict) else {}, datasource=_v2_datasource(query))
+            var_item.update(query=query.get("spec") if isinstance(query.get("spec"), dict) else {}, datasource=_v2_datasource(query))
         elif query is not None:
-            item["query"] = query
+            var_item["query"] = query
         if variable.get("kind") in ("AdhocVariable", "GroupByVariable"):
-            item["datasource"] = _v2_datasource(variable)
-        templating.append(item)
-    view = {"uid": uid, "version": version, "title": spec.get("title"), "tags": spec.get("tags") or [],
-            "templating": {"list": templating}, "panels": panels}
+            var_item["datasource"] = _v2_datasource(variable)
+        templating.append(var_item)
+    view: dict[str, Any] = {"uid": uid, "version": version, "title": spec.get("title"), "tags": spec.get("tags") or [],
+                            "templating": {"list": templating}, "panels": panels}
     time_settings = spec.get("timeSettings")
     if isinstance(time_settings, dict):
         view.update(time={"from": time_settings.get("from"), "to": time_settings.get("to")},
@@ -753,7 +812,9 @@ def v2_panel_view(spec, *, uid=None, version=None):
     return view
 
 
-def _dashboard(grafana, args):
+def _dashboard(grafana: _Connection, args: Args) -> dict[str, Any]:
+    if args.uid is None:
+        raise SafeError("invalid_arguments")
     loaded = _load_dashboard(grafana, args.uid)
     model = loaded.get("panel_view", loaded["dashboard"])
     if args.panel is not None:
@@ -762,8 +823,8 @@ def _dashboard(grafana, args):
             raise SafeError("panel_not_found")
         # Raw configuration: variables, queries and transformations have not been executed/resolved.
         context = {name: model.get(name) for name in ("uid", "version", "title", "time", "timezone", "templating")}
-        result = {"ok": True, "operation": "dashboard", "dashboard": context, "panel_id": args.panel,
-                  "panel": panel, "coverage": "configuration_only"}
+        result: dict[str, Any] = {"ok": True, "operation": "dashboard", "dashboard": context, "panel_id": args.panel,
+                                  "panel": panel, "coverage": "configuration_only"}
     else:
         result = {"ok": True, "operation": "dashboard", "dashboard": loaded["dashboard"], "meta": loaded["meta"],
                   "coverage": "configuration_only"}
@@ -774,7 +835,9 @@ def _dashboard(grafana, args):
     return result
 
 
-def _query(grafana, args):
+def _query(grafana: _Connection, args: Args) -> dict[str, Any]:
+    if args.datasource is None or args.kind is None or args.from_ms is None or args.to_ms is None or args.expr is None:
+        raise SafeError("invalid_arguments")
     datasource = grafana.read("/api/datasources/uid/" + args.datasource)
     if "orgId" in datasource and (type(datasource["orgId"]) is not int or datasource["orgId"] != grafana.organization):
         raise SafeError("organization_mismatch")
@@ -784,8 +847,8 @@ def _query(grafana, args):
     limits = {"maxDataPoints": MAX_DATA_POINTS, "intervalMs": args.interval_ms,
               "maxLines": MAX_LOG_LINES if args.kind == "loki" else None,
               "maxDataPointsEnforced": False, "maxResponseBytes": MAX_RESPONSE}
-    query = {"refId": "A", "datasource": {"uid": args.datasource, "type": args.kind},
-             "expr": args.expr, "maxDataPoints": limits["maxDataPoints"], "intervalMs": limits["intervalMs"]}
+    query: dict[str, Any] = {"refId": "A", "datasource": {"uid": args.datasource, "type": args.kind},
+                             "expr": args.expr, "maxDataPoints": limits["maxDataPoints"], "intervalMs": limits["intervalMs"]}
     if args.kind == "prometheus":
         query.update({"range": args.mode == "range", "instant": args.mode == "instant", "format": "time_series"})
     else:
@@ -797,21 +860,21 @@ def _query(grafana, args):
     result_a = results["A"]
     if result_failed(result_a) or not isinstance(result_a.get("frames"), list):
         raise SafeError("query_failed")
-    expression = {"original": args.original_expr, "resolved": args.expr, "substitutions": args.substitutions,
-                  "backend_expanded": args.backend_expanded}
+    expression: dict[str, Any] = {"original": args.original_expr, "resolved": args.expr, "substitutions": args.substitutions,
+                                  "backend_expanded": args.backend_expanded}
     if args.backend_expanded:
         # Expanded server-side from intervalMs/maxDataPoints here, not the panel's width or min interval.
         expression["panel_equivalence"] = "not_established"
-    result = {"ok": True, "operation": "query", "datasource": args.datasource, "kind": args.kind,
-              "from": str(args.from_ms), "to": str(args.to_ms), "mode": args.mode, "output": args.output,
-              "evaluation_time_ms": args.to_ms if args.mode == "instant" else None, "expression": expression,
-              "summary": _query_summary(result_a, response, args), "coverage": "not_established", "limits": limits}
+    result: dict[str, Any] = {"ok": True, "operation": "query", "datasource": args.datasource, "kind": args.kind,
+                              "from": str(args.from_ms), "to": str(args.to_ms), "mode": args.mode, "output": args.output,
+                              "evaluation_time_ms": args.to_ms if args.mode == "instant" else None, "expression": expression,
+                              "summary": _query_summary(result_a, response, args), "coverage": "not_established", "limits": limits}
     if args.output == "full":
         result["results"] = results
     return result
 
 
-def result_failed(entry):
+def result_failed(entry: dict[str, Any]) -> bool:
     """A `/api/ds/query` result entry that reports an error or a non-2xx status."""
     try:
         return bool(entry.get("error")) or int(entry.get("status", 200)) >= 400
@@ -819,12 +882,12 @@ def result_failed(entry):
         return True
 
 
-def _finite(value):
+def _finite(value: object) -> bool:
     """JSON integers are finite; avoid float conversion overflow on large integers."""
     return type(value) is int or (type(value) is float and math.isfinite(value))
 
 
-def frame_columns(frame):
+def frame_columns(frame: Any) -> tuple[tuple[list[dict[str, Any]], list[list[Any]]] | None, str | None]:
     """Return supported wire columns plus a static refusal reason; never infer rows.
 
     Reader summaries, statistics, row inspection and threshold previews share this
@@ -857,8 +920,10 @@ def frame_columns(frame):
     return (fields, columns), None
 
 
-def _time_summary(values, args, *, incomplete=False):
-    finite = [value for value in values if _finite(value)]
+def _time_summary(values: Sequence[Any], args: Args, *, incomplete: bool = False) -> dict[str, Any]:
+    if args.from_ms is None or args.to_ms is None:
+        raise SafeError("invalid_arguments")
+    finite: list[int | float] = [value for value in values if _finite(value)]
     invalid = len(values) - len(finite)
     complete = bool(finite) and not invalid and not incomplete
     minimum, maximum = (min(finite), max(finite)) if finite else (None, None)
@@ -871,8 +936,8 @@ def _time_summary(values, args, *, incomplete=False):
             "instant_timestamp_mismatch": (True if mismatch else False if complete else None) if args.mode == "instant" else None}
 
 
-def _numeric_summary(values):
-    finite = [value for value in values if _finite(value)]
+def _numeric_summary(values: Sequence[Any]) -> dict[str, Any]:
+    finite: list[int | float] = [value for value in values if _finite(value)]
     nulls = sum(value is None for value in values)
     invalid = len(values) - len(finite) - nulls
     state = "unsupported" if invalid else "values" if finite else "all_null" if nulls else "empty"
@@ -883,21 +948,28 @@ def _numeric_summary(values):
             "last_finite": finite[-1] if finite else None, "maxDataPoints_exceeded": len(values) > MAX_DATA_POINTS}
 
 
-def _query_summary(result, response, args):
+def _query_summary(result: dict[str, Any], response: dict[str, Any], args: Args) -> dict[str, Any]:
     """Observed wire data only. Detail caps do not change totals or discard full-mode results."""
     frames = result["frames"]
-    summary = {"frame_count": len(frames), "summarized_frame_count": 0, "unsupported_frame_count": 0,
-               "observed_row_count": 0, "observed_numeric_series_count": 0, "series": [], "series_limit": SUMMARY_LIMIT,
-               "series_over_point_hint": 0, "frames_over_point_hint": 0, "notices": [], "notice_count": 0, "warnings": []}
-    times, time_incomplete, invalid_values = [], False, False
+    series_items: list[dict[str, Any]] = []
+    notice_items: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    summary: dict[str, Any] = {
+        "frame_count": len(frames), "summarized_frame_count": 0, "unsupported_frame_count": 0,
+        "observed_row_count": 0, "observed_numeric_series_count": 0, "series": series_items, "series_limit": SUMMARY_LIMIT,
+        "series_over_point_hint": 0, "frames_over_point_hint": 0, "notices": notice_items, "notice_count": 0, "warnings": warnings,
+    }
+    times: list[Any] = []
+    time_incomplete = False
+    invalid_values = False
 
-    def notices(source, value):
+    def notices(source: str, value: Any) -> None:
         if value is None:
             return
         for notice in value if isinstance(value, list) else [value]:
             summary["notice_count"] += 1
-            if len(summary["notices"]) < SUMMARY_LIMIT:
-                summary["notices"].append({"source": source, "notice": notice})
+            if len(notice_items) < SUMMARY_LIMIT:
+                notice_items.append({"source": source, "notice": notice})
 
     for name in ("notices", "warnings", "warning"):
         notices("response." + name, response.get(name))
@@ -917,29 +989,29 @@ def _query_summary(result, response, args):
         summary["summarized_frame_count"] += 1
         summary["observed_row_count"] += rows
         summary["frames_over_point_hint"] += rows > MAX_DATA_POINTS
-        time_fields = [column for field, column in zip(fields, columns, strict=False) if field["type"] == "time"]
+        time_fields = [column for schema_field, column in zip(fields, columns, strict=True) if schema_field["type"] == "time"]
         frame_times = [value for column in time_fields for value in column]
         times.extend(frame_times)
         time_incomplete |= bool(rows and not time_fields)
         time_summary = _time_summary(frame_times, args)
         invalid_values |= bool(time_summary["timestamp_invalid_count"])
-        for field_index, (field, values) in enumerate(zip(fields, columns, strict=False)):
-            if field["type"] != "number":
+        for field_index, (schema_field, values) in enumerate(zip(fields, columns, strict=True)):
+            if schema_field["type"] != "number":
                 continue
             summary["observed_numeric_series_count"] += 1
             stats = _numeric_summary(values)
             invalid_values |= bool(stats["invalid_count"])
             summary["series_over_point_hint"] += stats["maxDataPoints_exceeded"]
-            if len(summary["series"]) < SUMMARY_LIMIT:
-                summary["series"].append({"frame_index": index, "field_index": field_index,
-                                          "name": field.get("name"), "labels": field.get("labels"), **stats, **time_summary})
+            if len(series_items) < SUMMARY_LIMIT:
+                series_items.append({"frame_index": index, "field_index": field_index,
+                                     "name": schema_field.get("name"), "labels": schema_field.get("labels"), **stats, **time_summary})
     unsupported = summary["unsupported_frame_count"]
     summary.update({"status": "unsupported" if unsupported and not summary["summarized_frame_count"] else
                     "partial" if unsupported or invalid_values else "complete",
                     "row_count": None if unsupported else summary["observed_row_count"],
                     "numeric_series_count": None if unsupported else summary["observed_numeric_series_count"],
-                    "series_truncated": summary["observed_numeric_series_count"] > len(summary["series"]),
-                    "notices_truncated": summary["notice_count"] > len(summary["notices"]),
+                    "series_truncated": summary["observed_numeric_series_count"] > len(series_items),
+                    "notices_truncated": summary["notice_count"] > len(notice_items),
                     **_time_summary(times, args, incomplete=time_incomplete)})
     for condition, warning in ((unsupported, "unsupported_frame_shape"), (invalid_values, "unsupported_field_values"),
                                (summary["frames_over_point_hint"], "observed_frames_exceed_requested_point_hint"),
@@ -947,11 +1019,11 @@ def _query_summary(result, response, args):
                                (summary["out_of_window"], "observed_timestamps_outside_requested_window"),
                                (summary["instant_timestamp_mismatch"], "observed_instant_timestamps_differ_from_requested_end")):
         if condition:
-            summary["warnings"].append(warning)
+            warnings.append(warning)
     return summary
 
 
-def _search(grafana, args):
+def _search(grafana: _Connection, args: Args) -> dict[str, Any]:
     path = "/api/search?type=dash-db&limit=" + str(LIST_LIMIT)
     if args.query is not None:
         path += "&query=" + quote(args.query, safe="")
@@ -975,7 +1047,7 @@ def _search(grafana, args):
             "truncated": full, "coverage": "permission_scoped", "limits": {"limit": LIST_LIMIT, "maxPage": MAX_SEARCH_PAGE}}
 
 
-def _alerts(grafana, args):
+def _alerts(grafana: _Connection, args: Args) -> dict[str, Any]:
     if args.uid is not None:
         rule = grafana.read("/api/v1/provisioning/alert-rules/" + args.uid)
         if rule.get("uid") != args.uid:
@@ -996,11 +1068,13 @@ def _alerts(grafana, args):
         raise SafeError("folder_mismatch")
     # Each rule's instance list stops at limit_alerts; its totals count every instance by state
     # (an errored instance can count twice, so this can over-report but not miss a cut list).
-    cut = []
+    cut: list[dict[str, Any]] = []
     for group in groups:
-        for rule in group.get("rules") if isinstance(group.get("rules"), list) else []:
+        rules = group.get("rules")
+        for rule in rules if isinstance(rules, list) else []:
             alerts, totals = (rule.get("alerts"), rule.get("totals")) if isinstance(rule, dict) else (None, None)
-            total = sum(v for v in totals.values() if type(v) is int) if isinstance(totals, dict) else None
+            counts = [v for v in totals.values() if type(v) is int] if isinstance(totals, dict) else []
+            total = sum(counts) if counts else None
             if isinstance(alerts, list) and len(alerts) >= ALERTS_PER_RULE and (total is None or total > len(alerts)):
                 cut.append({"uid": rule.get("uid"), "returned": len(alerts), "total": total})
     token = data.get("groupNextToken")
@@ -1012,7 +1086,9 @@ def _alerts(grafana, args):
             "coverage": "permission_scoped", "limits": {"group_limit": LIST_LIMIT, "limit_alerts": ALERTS_PER_RULE}}
 
 
-def _annotations(grafana, args):
+def _annotations(grafana: _Connection, args: Args) -> dict[str, Any]:
+    if args.from_ms is None or args.to_ms is None:
+        raise SafeError("invalid_arguments")
     path = "/api/annotations?from=" + str(args.from_ms) + "&to=" + str(args.to_ms) + "&limit=" + str(LIST_LIMIT)
     items = grafana.items(path + ("&dashboardUID=" + args.dashboard_uid if args.dashboard_uid else ""))
     return {"ok": True, "operation": "annotations", "from": str(args.from_ms), "to": str(args.to_ms),
@@ -1020,7 +1096,7 @@ def _annotations(grafana, args):
             "coverage": "permission_scoped", "limits": {"limit": LIST_LIMIT}}
 
 
-def _silences(grafana, args):
+def _silences(grafana: _Connection, args: Args) -> dict[str, Any]:
     if args.id is not None:
         silence = grafana.read("/api/alertmanager/grafana/api/v2/silence/" + args.id)
         if silence.get("id") != args.id:
@@ -1030,7 +1106,7 @@ def _silences(grafana, args):
             "coverage": "permission_scoped"}
 
 
-def dashboard_panels(dashboard):
+def dashboard_panels(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
     """Validate a whole Classic tree (or mapped V2 view); return its non-row panels in order.
 
     Each panel gains `_parent_context`: the repeat/scopedVars keys of enclosing rows or sections.
@@ -1040,7 +1116,9 @@ def dashboard_panels(dashboard):
     top = dashboard.get("panels")
     if not isinstance(top, list):
         raise SafeError("invalid_panel_tree")
-    pending, ids, found = [(panel, []) for panel in reversed(top)], set(), []
+    pending: list[tuple[Any, list[str]]] = [(panel, []) for panel in reversed(top)]
+    ids: set[int] = set()
+    found: list[dict[str, Any]] = []
     while pending:
         panel, inherited = pending.pop()
         if (not isinstance(panel, dict) or type(panel.get("id")) is not int
@@ -1061,7 +1139,7 @@ def dashboard_panels(dashboard):
     return found
 
 
-def _panel(dashboard, panel_id):
+def _panel(dashboard: dict[str, Any], panel_id: int) -> dict[str, Any] | None:
     """Select a unique non-row panel only after validating the complete panel tree."""
     for panel in dashboard_panels(dashboard):
         if panel["id"] == panel_id:
@@ -1069,7 +1147,7 @@ def _panel(dashboard, panel_id):
     return None
 
 
-def _render_dir():
+def _render_dir() -> Path:
     """A fixed per-user capture directory, never TMPDIR or the working directory; day-old renders go."""
     try:
         path = Path.home() / ".cache" / "save-toolkit" / "grafana-renders"
@@ -1081,31 +1159,41 @@ def _render_dir():
     cutoff = time.time() - 24 * 60 * 60
     for old in path.glob("grafana-render-*.png"):
         try:
-            if old.stat().st_mtime < cutoff:
+            info = old.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_mtime < cutoff:
                 old.unlink()
         except OSError:
             pass
     return path
 
 
-def _save_image(raw):
+def _save_image(raw: bytes) -> str:
     """An owner-only file (mkstemp) in the per-user capture directory."""
     descriptor, name = tempfile.mkstemp(prefix="grafana-render-", suffix=".png", dir=_render_dir())
-    with open(descriptor, "wb") as handle:
-        handle.write(raw)
+    try:
+        with open(descriptor, "wb") as handle:
+            handle.write(raw)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
     return name
 
 
-def _render(grafana, args):
+def _render(grafana: _Connection, args: Args) -> dict[str, Any]:
+    if (args.uid is None or args.panel is None or args.from_ms is None or args.to_ms is None
+            or args.width is None or args.height is None):
+        raise SafeError("invalid_arguments")
     loaded = _load_dashboard(grafana, args.uid)
     meta, dashboard = loaded["meta"], loaded.get("panel_view", loaded["dashboard"])
     panel = _panel(dashboard, args.panel)
     if panel is None:
         raise SafeError("panel_not_found")
     slug = meta["slug"] if isinstance(meta.get("slug"), str) and SLUG.fullmatch(meta["slug"]) else "_"
-    params = [("orgId", grafana.organization), ("panelId", args.panel), ("from", args.from_ms), ("to", args.to_ms),
-              ("width", args.width), ("height", args.height), ("scale", 1), ("tz", "UTC"),
-              ("timeout", RENDER_TIMEOUT - 5)]
+    params: list[tuple[str, int | str]] = [
+        ("orgId", grafana.organization), ("panelId", args.panel), ("from", args.from_ms), ("to", args.to_ms),
+        ("width", args.width), ("height", args.height), ("scale", 1), ("tz", "UTC"),
+        ("timeout", RENDER_TIMEOUT - 5),
+    ]
     params += [("var-" + name, value) for name, _, value in (item.partition("=") for item in args.variables)]
     raw = grafana.image("/render/d-solo/" + args.uid + "/" + slug + "?" + urlencode(params), args.width, args.height)
     return {"ok": True, "operation": "render", "uid": args.uid, "panel_id": args.panel,
@@ -1120,11 +1208,13 @@ def _render(grafana, args):
                        "minHeight": MIN_RENDER_HEIGHT, "maxHeight": MAX_RENDER_HEIGHT}}
 
 
-_OPERATIONS = {"dashboard": _dashboard, "query": _query, "search": _search, "alerts": _alerts,
-               "annotations": _annotations, "silences": _silences, "render": _render}
+_OPERATIONS: dict[str, Callable[[_Connection, Args], dict[str, Any]]] = {
+    "dashboard": _dashboard, "query": _query, "search": _search, "alerts": _alerts,
+    "annotations": _annotations, "silences": _silences, "render": _render,
+}
 
 
-def run(args, environ, transport):
+def run(args: Args, environ: Mapping[str, str], transport: Callable[..., tuple[int, bytes]]) -> dict[str, Any]:
     grafana, secrets = _connect(_settings(environ, _settings_file()), transport)
     current_org = grafana.read("/api/org")
     if type(current_org.get("id")) is not int or current_org["id"] != grafana.organization:
@@ -1132,7 +1222,7 @@ def run(args, environ, transport):
     result = _OPERATIONS[args.command](grafana, args)
     result.update({"grafana_url": grafana.base, "organization_id": grafana.organization,
                    "retrieved_at_utc": datetime.now(UTC).isoformat().replace("+00:00", "Z")})
-    masked = _mask(result, secrets)
+    masked: dict[str, Any] = _mask(result, secrets)
     if args.command == "render" and masked.get("image_path") != result["image_path"]:
         # A configured Basic credential appears in the path; a masked path cannot be opened.
         Path(result["image_path"]).unlink(missing_ok=True)
@@ -1140,7 +1230,13 @@ def run(args, environ, transport):
     return masked
 
 
-def main(argv=None, *, environ=None, transport=None, output=None):
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+    transport: Callable[..., tuple[int, bytes]] | None = None,
+    output: TextIO | None = None,
+) -> int:
     output = sys.stdout if output is None else output
     try:
         result = run(parse_args(sys.argv[1:] if argv is None else argv), os.environ if environ is None else environ,
@@ -1148,7 +1244,7 @@ def main(argv=None, *, environ=None, transport=None, output=None):
         serialized = json.dumps(result, ensure_ascii=True, allow_nan=False)
         code = 0
     except SafeError as error:
-        failure = {"ok": False, "error": str(error)}
+        failure: dict[str, Any] = {"ok": False, "error": str(error)}
         if error.status is not None:
             failure["http_status"] = error.status
         serialized, code = json.dumps(failure), 2

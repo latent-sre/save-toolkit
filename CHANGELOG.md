@@ -86,6 +86,16 @@ acceptance. See the [roadmap](docs/fleet-roadmap.md) for unfinished work.
 
 ### Contributor tools
 
+- PR CI runs Ruff, strict Mypy, eval catalog and scenario validation, work-sample tests, and
+  Windows hook-wiring tests. Shipped scripts and skill helpers have strict type annotations;
+  shared eval helpers are deduplicated and guard classifier tests run in-process.
+- The read-only guard closes Git flag-order and `--` write bypasses, normalizes Windows binary
+  names, denies principal-engineer redirects, and scopes Copilot command previews to that agent.
+  Link checking, Confluence title spacing, Grafana dashboard loading and Grafana input and file
+  handling also have fixes.
+- Removed two Python sandboxes, retired eval tracks and planning documents (preserved at
+  `63f167df`). Removed their dependency groups and the `filelock` override; `uvicorn` is
+  declared in the optional `evals` group.
 - `agent-authoring` covers standalone agents, skills and workflows. It distinguishes host
   permissions from written instructions and traces recurring mistakes to the layer at fault.
   The [contributor guide](CONTRIBUTING.md) asks for a realistic example when behavior changes.
@@ -144,7 +154,7 @@ acceptance. See the [roadmap](docs/fleet-roadmap.md) for unfinished work.
   use saved files. The shadow gate was waived, so the transition relied on saved fixtures.
 - `build_probe.py check-evidence ITERATION_DIR` replays saved evidence offline, checks it
   against available traces and reports changed verdicts. Inspect AI added a native scenario
-  runner. The [parity plan](docs/fleet-evaluation/run-plan-inspect-native-parity.md) kept the
+  runner. The [parity plan](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/run-plan-inspect-native-parity.md) kept the
   native CLI as the acceptance reference.
 - Batch runs check every planned slot before starting and replace summaries atomically.
   Regrades preserve earlier assessments, report unreadable runs and reject altered responses.

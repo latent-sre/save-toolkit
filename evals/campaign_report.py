@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import quote
 
 from probe import layout
-from probe.records import RECORD_FORMAT, RecordV1
+from probe.records import RECORD_FORMAT, RecordV1, known_usd
 from pydantic import ValidationError
 
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
@@ -54,36 +54,17 @@ def _children(root: Path, path: Path) -> list[Path]:
         return []
 
 
-def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate JSON field")
-        result[key] = value
-    return result
-
-
 def _read(root: Path, path: Path) -> Any:
     if not _safe(root, path):
         raise ValueError("unsafe evidence path or symlink")
     try:
         if not path.is_file() or path.stat().st_size > _MAX_JSON:
             raise ValueError("missing, non-file or oversized evidence")
-        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_pairs)
+        value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=layout.unique_object_pairs)
         _digest(value)  # Refuse NaN/Infinity, including values in unknown sidecar fields.
         return value
     except OSError, UnicodeError, json.JSONDecodeError:
         raise ValueError("unreadable or malformed JSON evidence") from None
-
-
-def _usd(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        number = float(value)
-    except OverflowError:
-        return None
-    return number if math.isfinite(number) and number >= 0 else None
 
 
 def _folders(root: Path, label_dir: Path) -> Iterator[tuple[Path, int, int | None, str]]:
@@ -133,9 +114,9 @@ def _billing(value: Any, problems: list[str]) -> float | None:
     if value["complete"] is False and value.get("measured_usd") is None:
         return None
     before, after = value.get("before"), value.get("after")
-    old = _usd(before.get("usage")) if isinstance(before, dict) else None
-    new = _usd(after.get("usage")) if isinstance(after, dict) else None
-    measured = _usd(value.get("measured_usd"))
+    old = known_usd(before.get("usage")) if isinstance(before, dict) else None
+    new = known_usd(after.get("usage")) if isinstance(after, dict) else None
+    measured = known_usd(value.get("measured_usd"))
     if (
         value["complete"] is not True
         or old is None
@@ -280,8 +261,8 @@ def _attempt(
         problems.append("identity.json or binding.json: malformed identity")
     row["binding"] = binding
     cost = value["cost"]
-    known = [_usd(cost[key]) for key in ("trial_usd", "judge_usd")]
-    if any(cost[key] is not None and _usd(cost[key]) is None for key in ("trial_usd", "judge_usd", "known_usd")):
+    known = [known_usd(cost[key]) for key in ("trial_usd", "judge_usd")]
+    if any(cost[key] is not None and known_usd(cost[key]) is None for key in ("trial_usd", "judge_usd", "known_usd")):
         problems.append("CLI cost contains an invalid USD amount")
     else:
         components = (
@@ -289,7 +270,7 @@ def _attempt(
             if any(amount is not None for amount in known)
             else None
         )
-        floor = _usd(cost["known_usd"])
+        floor = known_usd(cost["known_usd"])
         # Native records include priced judge calls even when the total judge
         # cost is unavailable. The writer rounds that known floor to six decimals.
         row["cli_estimated_usd"] = floor if floor is not None else components

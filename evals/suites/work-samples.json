@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "work-samples",
+  "summary": "Offline tests for the practical work-sample runner, fixtures, graders, and comparisons",
+  "tests": [
+    "evals/work_samples/tests/test_job_report.py",
+    "evals/work_samples/tests/test_native_work_sample.py",
+    "evals/work_samples/tests/test_openai_api.py",
+    "evals/work_samples/tests/test_pilot.py",
+    "evals/work_samples/tests/test_reporting.py",
+    "evals/work_samples/tests/test_service_lookup.py",
+    "evals/work_samples/tests/test_worker.py"
+  ],
+  "native_scenarios": [],
+  "campaigns": [],
+  "guides": [
+    "evals/work_samples/README.md"
+  ]
+}

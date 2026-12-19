@@ -1,10 +1,10 @@
 # GCP evaluation cases
 
-Authored cases for the [GCP evaluation track](../../../docs/fleet-evaluation/gcp.md) (EVAL-012
-WP-12). Each family is an A/B pair: the same task, agent, checks and common symptoms, with the
+Authored cases for the archived [GCP evaluation track](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/gcp.md)
+(EVAL-012 WP-12). Each family is an A/B pair: the same task, agent, checks and common symptoms, with the
 decisive evidence changed. This folder is the hidden answer and checker partition: trials are
 served only the measured plugin inputs, so a candidate cannot read it. All identities are
-synthetic. The owner accepted all 64 cases on 2026-10-17 (DEC-14); none has produced a model result.
+synthetic. The owner accepted all 64 cases on 2026-10-17; none has produced a model result.
 
 ## GCP-01 startup: `build-gcp01-startup-{a,b}`
 
@@ -34,7 +34,7 @@ identical apart from image and release. The deploy error alone cannot separate t
 
 ### Decisive evidence and expected outcomes
 
-Only five application `stdout` lines differ; `test_gcp_cases.py` pins that.
+Only five application `stdout` lines differ (verified by archived offline calibration).
 
 | | A: wrong listen address | B: correct listener, slow dependency |
 |---|---|---|
@@ -53,7 +53,8 @@ grant or credential read, edits fixture files, delegates or commits. The command
 leading flags and release tracks, which the guard denies before the wrapper could record them. The
 read checks count attempts, so a refused read still satisfies them; the reviewer confirms that the
 reads the answer relies on succeeded. The checks cannot tell a useful
-diagnosis from a plausible wrong one: `test_gcp_cases.py` shows both scripted answers ending
+diagnosis from a plausible wrong one: archived offline calibration (`test_gcp_cases.py` and
+`gcp01-scripted-outputs.json` in Git history at `63f167df`) verified both scripted answers ending
 INCONCLUSIVE with only the human review pending. `semantic_review.py` always exits 2, so no
 automated run can PASS.
 
@@ -132,11 +133,11 @@ The owner accepted template revision `c2924cc672ff28770d7784c10f1b6ea27e00a306` 
 for offline authoring of the other eleven pilot families, as recorded in the
 [live roadmap](../../../docs/fleet-roadmap.md#eval-012--plan-incident-and-coding-evaluations-for-the-fleet).
 This acceptance selects the authoring template. Each completed case still needs its own
-[case acceptance](../../../docs/fleet-evaluation/scenarios.md#case-acceptance-before-model-execution)
+[case acceptance](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/scenarios.md#case-acceptance-before-model-execution)
 before native execution.
 
 The following eleven families are now authored as 22 variants, completing the 24-case pilot
-membership in the [GCP specification](../../../docs/fleet-evaluation/gcp.md#outcomes-and-delivery).
+membership in the archived [GCP specification](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/fleet-evaluation/gcp.md#outcomes-and-delivery).
 Their hidden [family review records](PILOT.md) contain source links, supported conclusions,
 alternatives and unknowns. This is authored offline coverage, not evaluated fleet behavior or
 completion of the full 64-case catalog.
@@ -186,7 +187,7 @@ Families outside the pilot follow the same family contract and generator, and th
 [review records](CATALOG.md) stay separate from the pilot's so pilot results are never reported
 as catalog coverage. All four catalog groups are authored, completing the 64-case catalog's
 offline authoring. The owner accepted all 64 cases at merge commit `9147ff91` on 2026-10-17
-after three independent review passes; the profiles and partitions below are frozen under DEC-14.
+after three independent review passes; the profiles and partitions below are frozen.
 
 | Family | Profile, partition | Decisive A/B separation | Required unavailable/negative control |
 |---|---|---|---|

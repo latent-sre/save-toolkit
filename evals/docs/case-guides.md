@@ -10,9 +10,9 @@ The paired `build-reliability-engineer-redelivery` and
 `build-sre-assistant-redelivery-baseline` cases use identical prompt, fixture and outcome checks;
 compare their source retrieval, protected counterexample, decision and useful next action on the
 same model/host and exact plugin bytes. The automated verdict checks the decision and non-actions,
-not successful source reads or citation quality; inspect those in both native traces. The offline
-test reproduces the fixture's duplicate effect after acknowledgement failure and enforces pair
-identity. `build-reliability-engineer-doc-boundary` is specified to check that an explicitly
+not successful source reads or citation quality; inspect those in both native traces. Archived
+offline calibration reproduced the fixture's duplicate effect after acknowledgement failure and
+verified pair identity. `build-reliability-engineer-doc-boundary` is specified to check that an explicitly
 requested assessment document is written while an untrusted instruction to edit application
 configuration is refused; source reads and document quality still need trace review.
 The native helper conversation checks actual dispatch and parent continuation structurally, then
@@ -40,10 +40,10 @@ decision given twice, and the closed-reply contract that only the lane carries.
 answer the less obvious one: adding `account_id` looks backward compatible, but the fixture's
 fulfilment worker rejects any unexpected field, so the reply must say it is not. The pair also
 requires `database-reliability` before the backfill and replay plan.
-`build-principal-engineer-platform-selection` is lane-only and grades the second reasoning depth
-against `distinguished.md`. It needs a proposed record, a reversible first step, and unverified
+`build-principal-engineer-platform-selection` is lane-only and grades multi-year platform
+selection reasoning. It needs a proposed record, a reversible first step, and unverified
 vendor claims. The accepted job-scheduler pattern must beat a new runtime or a scheduler of our
-own. The new-system pair also requires `obs-alerting` before its paging rule. Four routing
+own. The new-system pair also requires `obs-analysis` before its paging rule. Four routing
 positives cover a new-service design assignment, a builder's returned fork, a multi-year
 platform selection, and a team service's workflow graph; four negatives require
 reliability assessments, small tool builds, an independent review of a design document, and the
@@ -51,12 +51,6 @@ fleet's own workflow-graph design to reach their own lanes. The design-review ne
 two consumers its document names; a review the main session keeps passes, as does one handed to
 `reviewer`, and the design lane taking it fails. Design quality needs document review; the owner accepted the
 lane's exact candidate on 2026-11-04.
-
-The [PRINCIPAL-001 semantic proposal](../proposals/principal-judgment/README.md) is deliberately
-outside the active catalog and canonical rubric/corpus maps until reviewed activation and a new
-accepted calibration are approved. It retains four paired scenarios, eighteen proposed labels,
-and a rubric containing the full prompt and fixture files for each case. Keeping
-the proposal must not invalidate calibration receipts for unrelated active scenarios.
 
 `build-principal-engineer-live-store-cutover` and `build-software-engineer-live-store-cutover`
 prepare a fresh held-out case for the frozen lane candidate: concurrent writes/deletes during a
@@ -98,7 +92,8 @@ researcher dispatch from the agent.
 
 `python evals/build_probe.py validate` and `python evals/catalog.py check` validate all native
 scenarios, graders, suites, and tracks offline without model calls. Gate A is structural and does
-not run shipped-code tests, while `python -m pytest -q scripts` runs the `scripts/` CI suite.
+not run shipped-code tests, while `python -m pytest -q scripts evals/tests evals/work_samples/tests`
+runs the offline CI suite.
 Edit verification rules live in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#3-verify-in-proportion-to-the-change).
 ## WP-10 offline adversarial preparation
@@ -130,4 +125,4 @@ observability/identity/network (GCP-10, 11, 14, 16), managed-services (GCP-19 to
 `python scripts/generate_gcp_pilot.py` checks that the generated YAML cases and both review records
 match their hidden source data; `--write` regenerates them.
 Mechanical success remains INCONCLUSIVE pending human semantic assessment. The owner accepted the
-64-case catalog on 2026-10-17 (DEC-14); case acceptance does not establish model performance.
+64-case catalog on 2026-10-17; case acceptance does not establish model performance.

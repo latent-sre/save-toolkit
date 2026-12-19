@@ -5,11 +5,10 @@ Find the relevant checks here, then use the existing runner for that kind of wor
 | Layer | What it establishes | Entry point |
 |---|---|---|
 | Structural checks | Fleet wiring, assets, links, and generated adapters are well formed | `python scripts/gate_a.py` |
-| Offline tests | Behavior of the shipped scripts and carrier grader | [Run the shipped-code tests](#find-and-run-checks) |
+| Offline tests | Behavior of the shipped scripts, carrier grader, and work-sample harnesses | [Run the offline tests](#find-and-run-checks) |
 | Carrier receipt checks | Whether the original job remained unique and the agent received its authoritative carrier record | [Run the offline example](examples/carrier/README.md) |
 | Work samples | Can the fleet repair a worker, extend a previous agent's CLI, and find current team records? | [Prepare, run and compare the pilot](work_samples/README.md) |
 | Native evals | Agent behavior on explicit scenarios and a particular model/host | `python evals/build_probe.py` |
-| Benchmark campaigns | Results under each adapter's admitted case and execution profile | [Campaign guides](docs/running.md#run-it) |
 
 Passing an offline test does not establish live model performance. Human acceptance of the exact
 candidate remains separate. [CONTRIBUTING](../CONTRIBUTING.md#3-verify-in-proportion-to-the-change)
@@ -25,21 +24,22 @@ python evals/catalog.py show --suite python-craft
 python evals/catalog.py list --component skill:python-craft
 python evals/catalog.py list --profile incident-v1
 python evals/catalog.py tests --suite readonly-guard --json
-python evals/catalog.py campaigns
 python evals/catalog.py tracks
 python evals/catalog.py coverage
 python evals/catalog.py check
 
-python -m pytest -q scripts evals/tests/test_carrier.py evals/tests/test_carrier_cli.py
+python -m pytest -q scripts evals/tests evals/work_samples/tests
 python evals/build_probe.py validate          # offline scenario validation
 ```
 
 Use `show` to see what a suite contains. For example, `python-craft` contains native scenarios,
-while `readonly-guard` contains pytest files. Use `coverage` to find unassigned cases or files. [Capability map](docs/coverage.md)
+while `readonly-guard` and `work-samples` contain pytest files. Use `coverage` to find unassigned
+cases or files. [Capability map](docs/coverage.md)
 
-`tracks` distinguishes existing runners/adapters from inactive proposals, planned integrations, and
-independent sandboxes. It does not activate them. `campaigns` links actual selection manifests;
-a runner with no selection is still discoverable through `tracks`.
+`tracks` distinguishes active runners and tooling from inactive proposals and planned tracks. It
+does not activate them. Retired external benchmark adapters (`itbench`, `swebench`, `swt`,
+`harbor`), experimental runners (`inspect_*`, `muse`, `codex`), and the two Python sandboxes
+remain preserved in Git history at [`63f167df`](https://github.com/latent-sre/save-toolkit/tree/63f167df).
 
 Native discovery supports `--kind`, `--component`, `--profile`, and `--suite`: repeated values within
 one filter are OR, different filters are AND. A component is the pinned agent/skill or routing target,
@@ -48,15 +48,16 @@ Conversation profile is separate from runner kind. Use named suites for cross-cu
 
 ## Change the evals
 
-CI runs the shipped-code tests under `scripts/` and the two carrier test modules above. For eval changes, report the relevant offline
-validation or saved-run comparison in the PR. Live evals run from `evals/build_probe.py` in a manual clean room. Raw traces and
-the batch summary stay private under `.eval-runs/`; quote the numbers you rely on into the PR or
-review that uses them.
+CI runs Gate A, Ruff, Mypy, `evals/catalog.py check`, `evals/build_probe.py validate`, and the
+offline test suites under `scripts/`, `evals/tests/`, and `evals/work_samples/tests/`. For eval
+changes, report the relevant offline validation or saved-run comparison in the PR. Live evals run
+from `evals/build_probe.py` in a manual clean room. Raw traces and the batch summary stay private
+under `.eval-runs/`; quote the numbers you rely on into the PR or review that uses them.
 
 | Change | Evidence |
 |---|---|
 | Scenario data, prompt, target, or expected result | `python evals/build_probe.py validate` and the matching suite/oracle checks |
-| Eval harness, grader, or runner | `python -m ruff check`, `python -m ruff format --check` and `python -m mypy` for a change to the runner (`evals/build_probe.py`, `evals/probe/`), `evals/compare_runs.py`, `evals/graders.py` or `evals/inspect_pilot.py`; `python evals/judge.py --calibrate` after a rubric edit |
+| Eval harness, grader, runner, or shipped scripts | `python -m ruff check`, `python -m ruff format --check`, and `python -m mypy` (configured in [`pyproject.toml`](../pyproject.toml)); `python evals/judge.py --calibrate` after a rubric edit |
 | Judge, clean room or oracle Python | `python -m ruff check --isolated --select E9,F63,F7,F82 evals/judge.py evals/clean_room.py evals/oracles`; preserve byte-bound formatting and incremental typing unless a broader migration has a measured benefit |
 
 - **Suites:** run `python evals/catalog.py check` when changing suite membership or the track index.
@@ -65,23 +66,9 @@ review that uses them.
   [running](docs/running.md) and [internals](docs/internals.md)). Oracle changes also exercise the
   supervised completion path, including candidate failure and early exit, unavailable measurement,
   and oracle crash.
-
-Behavioral campaign plans include Sonnet, Sol, Luna and Terra coverage. Start with the
-[four-model testing block](../docs/fleet-evaluation/multi-model-testing.md) to check the supported
-paths, then name the exact models, cases and limits for the campaign. Record unsupported profile
-coverage explicitly; a structured Codex artifact result does not establish native routing, hooks or
-helper continuation. Keep model and host results separate. This coverage requirement does not
-authorize automatic model calls, extra trials or spend beyond the owner's campaign budget.
-
-The eval dependency pins each live in one file: the `swt` group's exact pins, which
-`evals/swt_adapter/verifier.py` reads; Harbor's version and wheel hash in `uv.lock`, which
-`evals/harbor_adapter/contracts.py` reads; and each sandbox image's `requirements.txt`, which that
-sandbox's validators, probe and tests read. A test checks the package set, that each pin is exact,
-and that the installed or reported version matches the one source, so a version bump is one edit.
-The `swebench` group installs on top of the project environment
-(`uv sync --locked --group swebench`); `harbor` and `swt` are declared conflicting with it and
-install only into a separate environment, for example
-`UV_PROJECT_ENVIRONMENT=.eval-runs/harbor-sdk uv sync --locked --only-group harbor`.
+- **Optional oracle runtime deps:** install `uv sync --locked --group evals` when running live
+  FastAPI/uvicorn/jsonschema oracles. Offline tests in `scripts/`, `evals/tests/`, and
+  `evals/work_samples/tests/` run in the default `test` group.
 
 ## Freeze a native selection
 
@@ -93,9 +80,8 @@ python evals/catalog.py select --suite python-craft --trials 3 \
 python evals/build_probe.py validate --selection .eval-runs/python-craft-next/selection.json
 ```
 
-Export never launches a model or grants run approval. External benchmark selections stay with their
-own adapters; native export refuses a suite containing linked external campaigns. A selection file
-is never overwritten. Existing results retain their original identities.
+Export never launches a model or grants run approval. A selection file is never overwritten.
+Existing results retain their original identities.
 
 For an authorized campaign, `build_probe.py run --selection PATH` uses the frozen cases and total
 trial count with the usual model, label, plugin, calibration, and budget options. Use `--run-offset O`
@@ -113,69 +99,18 @@ The report keeps missing slots visible. Its logical JSON hash is distinct from t
 costs, attempts, and interpretation. [Suite authoring](docs/authoring.md#suite-authoring) explains
 membership and the JSON interfaces.
 
-The opt-in [WP04 observable index](docs/itbench-observation-index.md) preserves raw inputs and
-introduces a separately identified derived-evidence profile. Preparation is offline.
-The [versioned review contract](incident-conversations/review-v2/README.md) separates historical
-labels from source-bound reassessment. [Evidence isolation diagnostics](evidence-isolation/v1/README.md)
-separate exact retrieval from interpretation. The v1 manifest freezes that README, including its
-historical pytest command. The test file has since retired. Use `python evals/build_probe.py validate`
-for current scenario validation. The controls and live run plan remain unaccepted.
+[Evidence isolation diagnostics](evidence-isolation/v1/README.md) separate exact retrieval from
+interpretation. The v1 manifest freezes that README, including its historical pytest command. The
+test file has since retired; use `python evals/build_probe.py validate` for current scenario
+validation. The controls and live run plan remain unaccepted.
 
 ## Reference guides
 
 | Guide | Use it for |
 |---|---|
-| [Running](docs/running.md) | Setup, supported hosts, execution, and model-specific limits |
+| [Running](docs/running.md) | Setup, native execution, comparisons, and reporting |
 | [Authoring](docs/authoring.md) | Scenarios, suites, graders, oracles, and calibration |
 | [Internals](docs/internals.md) | Runner structure, provenance, clean-room boundaries, regrade/rescore |
 | [Case guides](docs/case-guides.md) | Case-family explanations and offline controls |
 | [Capability coverage](docs/coverage.md) | Current suite/track map, limitations, and useful missing evaluations |
-| [Evaluation specification](../docs/fleet-evaluation/README.md) | Architecture, campaign plans, and accepted constraints |
-
-## Run it
-
-See [Run it](docs/running.md#run-it).
-
-## Muse runner (separate baseline, never comparable)
-
-See [Muse runner (separate baseline, never comparable)](docs/running.md#muse-runner-separate-baseline-never-comparable).
-
-## Runner layout
-
-See [Runner layout](docs/internals.md#runner-layout).
-
-## Inspect AI + Inspect SWE pilot
-
-See [Inspect AI + Inspect SWE pilot](docs/running.md#inspect-ai--inspect-swe-pilot).
-
-## Scenario contract
-
-See [Scenario contract](docs/authoring.md#scenario-contract).
-
-### Native incident conversation
-
-See [Native incident conversation](docs/authoring.md#native-incident-conversation).
-
-## The rubric judge
-
-See [The rubric judge](docs/authoring.md#the-rubric-judge).
-
-## Provenance
-
-See [Provenance](docs/internals.md#provenance).
-
-## Clean-room boundary
-
-See [Clean-room boundary](docs/internals.md#clean-room-boundary).
-
-## Tests
-
-See [Tests](docs/case-guides.md#tests).
-
-## WP-10 offline adversarial preparation
-
-See [WP-10 offline adversarial preparation](docs/case-guides.md#wp-10-offline-adversarial-preparation).
-
-## WP-12 offline GCP pilot
-
-See [WP-12 offline GCP pilot](docs/case-guides.md#wp-12-offline-gcp-pilot).
+| [Evaluation contracts](../docs/fleet-evaluation/contracts.md) | Record schemas, execution/assessment rules, and storage contracts |

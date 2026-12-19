@@ -14,7 +14,7 @@ from typing import Any, Never
 
 ROOT = Path(__file__).resolve().parents[1]
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
-TEST_DIRECTORIES = ("scripts", "evals", "evals/tests")
+TEST_DIRECTORIES = ("scripts", "evals", "evals/tests", "evals/work_samples/tests")
 
 
 class Parser(argparse.ArgumentParser):

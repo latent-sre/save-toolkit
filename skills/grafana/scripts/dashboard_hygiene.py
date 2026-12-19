@@ -30,21 +30,39 @@ import importlib.util
 import json
 import re
 import sys
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple, Protocol, cast
 
 
-def _load_reader():
+class _GrafanaReader(Protocol):
+    SafeError: type[Exception]
+
+    def v2_panel_view(self, spec: dict[str, Any], *, uid: str | None = None, version: Any = None) -> dict[str, Any]: ...
+
+
+_reader_cache: _GrafanaReader | None = None
+
+
+def _load_reader() -> _GrafanaReader:
+    global _reader_cache
+    if _reader_cache is not None:
+        return _reader_cache
     path = Path(__file__).resolve().with_name("grafana_read.py")
     spec = importlib.util.spec_from_file_location("_dashboard_hygiene_grafana_read", path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    return module
+    _reader_cache = cast(_GrafanaReader, module)
+    return _reader_cache
 
 
-reader = _load_reader()
+def __getattr__(name: str) -> Any:
+    if name == "reader":
+        return _load_reader()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 MAX_TEXT = 16000
 MAX_DEPTH, MAX_TOKENS = 64, 256
@@ -94,15 +112,17 @@ class Finding(NamedTuple):
         return {**self._asdict(), "severity": self.severity}
 
 
-def require_shape(value, expected, where, *, nullable=False):
+_SHAPE_NAMES: dict[type[Any], str] = {dict: "an object", list: "an array", str: "a string"}
+
+
+def require_shape(value: Any, expected: type[Any], where: str, *, nullable: bool = False) -> None:
     if nullable and value is None:
         return
     if not isinstance(value, expected):
-        kind = {dict: "an object", list: "an array", str: "a string"}[expected]
-        raise InputShapeError(f"{where} must be {kind}")
+        raise InputShapeError(f"{where} must be {_SHAPE_NAMES[expected]}")
 
 
-def walk_panels(items, where, *, include_rows=False):
+def walk_panels(items: Any, where: str, *, include_rows: bool = False) -> Iterator[tuple[str, dict[str, Any]]]:
     """Yield (location, panel) in tree order, including rows only for dashboard-wide ID checks.
 
     Validate each container, panel and type here so all checks traverse the same tree.
@@ -119,13 +139,13 @@ def walk_panels(items, where, *, include_rows=False):
             yield from walk_panels(panel.get("panels"), f"{location}.panels", include_rows=include_rows)
 
 
-def validate_shape(spec: dict, root_path="$"):
+def validate_shape(spec: dict[str, Any], root_path: str = "$") -> list[dict[str, Any]]:
     """Validate traversed shapes and return their non-row panels in traversal order.
 
     Optional null containers retain their existing empty interpretation. Datasource type guards
     and opaque plugin query/config values keep their existing behavior.
     """
-    panels = []
+    panels: list[dict[str, Any]] = []
     for location, panel in walk_panels(spec.get("panels"), f"{root_path}.panels"):
         panels.append(panel)
         for key in ("title", "description"):
@@ -150,7 +170,7 @@ def validate_shape(spec: dict, root_path="$"):
     return panels
 
 
-def rate_call_spans(expr):
+def rate_call_spans(expr: str) -> list[tuple[str, int, int]]:
     """[(function, start, end)] for each rate/irate/increase call, end just past its closing paren.
 
     Span-based, because both rules that use it are per-call and the string-level shortcuts are
@@ -162,7 +182,7 @@ def rate_call_spans(expr):
     * "count parentheses before the metric" decides `sum(rate(a[$__rate_interval])) / sum(b_total)`
       has `b_total` inside a rate call, because it cannot see that the earlier call already closed.
     """
-    spans = []
+    spans: list[tuple[str, int, int]] = []
     for match in RATE_FUNCS.finditer(expr):
         depth = 0
         index = match.end() - 1  # the opening paren
@@ -182,7 +202,7 @@ def rate_call_spans(expr):
     return spans
 
 
-def locate_spec(model: dict) -> tuple[dict, str]:
+def locate_spec(model: Any) -> tuple[dict[str, Any], str]:
     """Unwrap the full response and then the stored resource, keeping the source JSON path."""
     path = "$"
     require_shape(model, dict, path)
@@ -193,10 +213,10 @@ def locate_spec(model: dict) -> tuple[dict, str]:
     if "spec" in model and "apiVersion" in model:
         model, path = model["spec"], path + ".spec"
         require_shape(model, dict, path)
-    return model, path
+    return cast(dict[str, Any], model), path
 
 
-def panel_findings(panel: dict, where: str):
+def panel_findings(panel: dict[str, Any], where: str) -> Iterator[Finding]:
     """Suggest presentation checks and flag missing targets for review."""
     defaults = (panel.get("fieldConfig") or {}).get("defaults") or {}
     ptype = panel.get("type")
@@ -220,13 +240,13 @@ def panel_findings(panel: dict, where: str):
                       "no default 'No value' text; inspect rendered empty-data behavior before changing it")
 
 
-def datasource_findings(panel: dict, where: str):
+def datasource_findings(panel: dict[str, Any], where: str) -> Iterator[Finding]:
     """Portability is decided per datasource reference, and a target may override the panel's.
 
     Checking only the panel level passes a dashboard whose panel says ${datasource} while one
     target names a uid -- Grafana uses the target's, so the model breaks on another instance.
     """
-    references = [("panel", panel.get("datasource"))]
+    references: list[tuple[str, Any]] = [("panel", panel.get("datasource"))]
     references += [(f"target {target.get('refId', '?')}", target.get("datasource"))
                    for target in panel.get("targets") or []]
     for scope, datasource in references:
@@ -239,14 +259,14 @@ def datasource_findings(panel: dict, where: str):
                           f"if cross-instance portability is required")
 
 
-def _counter_finding(name, location):
+def _counter_finding(name: str, location: str) -> Finding:
     return Finding("target-counter-agg", location,
                    f"counter-like name {name!r} is outside rate/irate/increase; "
                    f"verify metric type and intent (presence, counts, resets, and lifetime "
                    f"totals can legitimately read it directly)")
 
 
-def _rate_finding(call, location):
+def _rate_finding(call: str, location: str) -> Finding:
     return Finding("target-rate-interval", location,
                    f"{call[:60]!r} uses a fixed or non-rate window; review the intended "
                    f"horizon and scrape cadence before choosing $__rate_interval")
@@ -282,7 +302,7 @@ def _code_only(expression: str) -> str:
     )
 
 
-def _text_query_findings(expr, location):
+def _text_query_findings(expr: str, location: str) -> Iterator[Finding]:
     """Portable checks for PromQL text without resolving variables."""
     query_code = _code_only(expr)
     spans = rate_call_spans(query_code)
@@ -304,7 +324,7 @@ def _text_query_findings(expr, location):
             break
 
 
-def _query_analysis(expr):
+def _query_analysis(expr: str) -> tuple[str, list[str]]:
     """Check input limits and report unresolved templates without guessing values."""
     if limit := _input_limit(expr):
         return "not_checked", [limit]
@@ -312,7 +332,9 @@ def _query_analysis(expr):
     return "text_heuristic", gaps
 
 
-def query_findings(panel: dict, where: str, *, query_analysis=None):
+def query_findings(
+    panel: dict[str, Any], where: str, *, query_analysis: list[dict[str, Any]] | None = None
+) -> Iterator[Finding]:
     """Inspect targets whose effective datasource reference is typed `prometheus`."""
     for target in panel.get("targets") or []:
         expr = target.get("expr") or target.get("query") or ""
@@ -336,7 +358,7 @@ def query_findings(panel: dict, where: str, *, query_analysis=None):
             yield from _text_query_findings(expr, location)
 
 
-def duplicate_panel_id_findings(spec: dict, root_path: str):
+def duplicate_panel_id_findings(spec: dict[str, Any], root_path: str) -> Iterator[Finding]:
     """Report ambiguous selections without requiring draft panels to have assigned IDs."""
     first: dict[int, str] = {}
     for location, panel in walk_panels(spec.get("panels"), f"{root_path}.panels", include_rows=True):
@@ -354,7 +376,7 @@ def duplicate_panel_id_findings(spec: dict, root_path: str):
             first[panel_id] = location
 
 
-def template_findings(spec: dict):
+def template_findings(spec: dict[str, Any]) -> Iterator[Finding]:
     for variable in (spec.get("templating") or {}).get("list") or []:
         if variable.get("includeAll") and not (variable.get("allValue") or "").strip():
             yield Finding("template-all-value", f"${variable.get('name', '?')}",
@@ -362,13 +384,13 @@ def template_findings(spec: dict):
                           "semantics before choosing a dialect-appropriate value")
 
 
-def tag_findings(spec: dict):
+def tag_findings(spec: dict[str, Any]) -> Iterator[Finding]:
     # Tags support discovery regardless of whether the dashboard is provisioned or UI-managed.
     if not (spec.get("tags") or []):
         yield Finding("dashboard-tags", "dashboard", "no tags; add them only if useful for discovery or required by local policy")
 
 
-def check(spec: dict, *, query_analysis=None) -> list[Finding]:
+def check(spec: dict[str, Any], *, query_analysis: list[dict[str, Any]] | None = None) -> list[Finding]:
     """Return heuristic Findings, panel by panel, then dashboard-wide.
 
     Run validate_shape() first: the shared walk checks only the shapes it traverses, not the fields
@@ -378,7 +400,13 @@ def check(spec: dict, *, query_analysis=None) -> list[Finding]:
                          query_analysis=query_analysis)
 
 
-def _check_panels(spec, panels, *, root_path="$", query_analysis=None):
+def _check_panels(
+    spec: dict[str, Any],
+    panels: Iterable[dict[str, Any]],
+    *,
+    root_path: str = "$",
+    query_analysis: list[dict[str, Any]] | None = None,
+) -> list[Finding]:
     findings: list[Finding] = []
     for panel in panels:
         where = (panel.get("title") or "").strip() or f"panel id={panel.get('id')}"
@@ -391,7 +419,14 @@ def _check_panels(spec, panels, *, root_path="$", query_analysis=None):
     return findings
 
 
-def print_json_report(*, title=None, panel_count=None, findings=(), errors=(), query_analysis=()):
+def print_json_report(
+    *,
+    title: Any = None,
+    panel_count: int | None = None,
+    findings: Sequence[Finding] = (),
+    errors: Sequence[dict[str, str]] = (),
+    query_analysis: Sequence[dict[str, Any]] = (),
+) -> None:
     """Emit the same envelope for a completed check or a refusal, without mixing prose into stdout."""
     print(json.dumps({
         "ok": not errors,
@@ -410,13 +445,13 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("path", help="dashboard JSON from a model, API resource, legacy GET or full grafana_read.py response")
     parser.add_argument("--format", choices=("text", "json"), default="text", help="report format (default: text)")
     parser.add_argument("--quiet", action="store_true", help="print only the text summary; JSON keeps all findings")
     args = parser.parse_args(argv)
 
-    def cannot_check(code, detail):
+    def cannot_check(code: str, detail: str) -> int:
         if args.format == "json":
             print_json_report(errors=[{"code": code, "detail": detail}])
         else:
@@ -434,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         spec, root_path = locate_spec(model)
         if "elements" in spec or "layout" in spec:
+            reader = _load_reader()
             try:
                 spec = reader.v2_panel_view(spec)
             except reader.SafeError as error:
@@ -446,14 +482,15 @@ def main(argv: list[str] | None = None) -> int:
         if "panels" not in spec:
             return cannot_check("unsupported_model", "no `panels` key: this does not look like a Classic/V1 dashboard model")
         panels = validate_shape(spec, root_path)
-        query_analysis = []
+        query_analysis: list[dict[str, Any]] = []
         findings = _check_panels(spec, panels, root_path=root_path, query_analysis=query_analysis)
         panel_count = len(panels)
     except (InputShapeError, RecursionError) as exc:  # rows nested past the recursion limit overflow the walk
         code = "input_too_deep" if isinstance(exc, RecursionError) else "invalid_shape"
         return cannot_check(code, f"cannot check {args.path}: {exc}")
 
-    title = spec.get("title", "<untitled>")
+    raw_title = spec.get("title")
+    title = raw_title if isinstance(raw_title, str) and raw_title else "<untitled>"
     review_count = sum(finding.severity == "review" for finding in findings)
     if args.format == "json":
         print_json_report(title=title, panel_count=panel_count, findings=findings,

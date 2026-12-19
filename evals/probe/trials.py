@@ -222,24 +222,6 @@ def _write_attempt(run_dir: Path, number: int, state: AttemptState, reason: str 
     attempts.record_state(run_dir, number, state, reason)
 
 
-def kept_attempt_costs(
-    out_dir: Path, label: str, scenario_ids: Iterable[str], model: str | None
-) -> list[dict[str, Any]]:
-    """The `timing.json` of each attempt a label keeps for `model`, superseded or incomplete: no batch
-    summary lists them, though each was paid for (result rule 7). The summary is per label and model,
-    while a label's attempts are shared, so another model's attempt does not count; one whose model
-    cannot be read does, and one without a readable `timing.json` reads as an unknown cost, never zero."""
-    costs: list[dict[str, Any]] = []
-    for scenario_id in sorted(scenario_ids):
-        for attempt, _, _ in layout.kept_attempts(layout.case_dir(out_dir, scenario_id) / label):
-            timing = layout.read_object(attempt / "timing.json")
-            requested = _requested_model(timing, layout.read_object(attempt / "record.json"))
-            if requested is not _UNKNOWN and requested != model:
-                continue
-            costs.append(timing if timing is not None else {"cost_complete": False})
-    return costs
-
-
 def batch_attempt_costs(
     out_dir: Path,
     label: str,

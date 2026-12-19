@@ -54,6 +54,8 @@ def run_steps(steps: Sequence[tuple[str, list[str]]], *, verbose: bool = False) 
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         if verbose or proc.returncode != 0:
             print(f"\n=== {label} ===", flush=True)
@@ -84,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {label}")
         print(
             "\nGate A is structural only. Passing it would still not clear the "
-            "verification table in CONTRIBUTING.md."
+            "verification steps in CONTRIBUTING.md."
         )
         return 1
 

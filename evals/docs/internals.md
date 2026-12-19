@@ -44,10 +44,6 @@
   formatting, and typing. The judge and oracles have narrower checks because their source bytes
   contribute to calibration and case identities.
 
-- **Inspect orchestration.** [`inspect_fleet.py`](../inspect_fleet.py) wraps the same
-  `probe.trials.run_trial` in an Inspect task for routing and contract scenarios; it lives beside the
-  runner, not in `probe/`, so the runner identity and every saved run identity are unchanged by it.
-
 Saved-run comparisons use the evidence and grades for the selected run. The former stub-run
 golden snapshots are available in Git history.
 ## Provenance
@@ -167,7 +163,7 @@ checkouts and run `diff BASE_DIR CANDIDATE_DIR`, which lists every run and check
 verdict differs and exits 1 when any does. Each runner commit explains every line it prints in its
 commit message.
 
-A regrade never rewrites what a run recorded (threat-model ADR result rule 8): it writes
+A regrade never rewrites what a run recorded (result rule 8 in [`evals/probe/rules.py`](../probe/rules.py)): it writes
 `assessments/<k>/grading.json` and that assessment's trace summary beside the run, lists the revision
 in the attempt's `record.json` under `assessments`, and writes its rows to `regrade-<UTC>.json` in the
 iteration directory. `grading.json`, the run's trace summary and the batch `summary-*.json` files keep
@@ -263,14 +259,14 @@ The original 242-scenario sizing pass added 235 limits and preserved seven exist
 The new values are provisional offline budgets derived from saved counts and elapsed evidence,
 with same-profile fallbacks and a 450-second sizing target within the 900-second wall-clock guard.
 A slow individual tool or helper can still hit that guard. These limits do not establish live
-completion or candidate uplift; the [EVAL-011 closeout](../../docs/reviews/2026-10-10-eval-011-closeout.md)
-records their sizing and the cases whose budgets are below historical counts.
+completion or candidate uplift; the [EVAL-011 closeout](https://github.com/latent-sre/save-toolkit/blob/63f167df/docs/reviews/2026-10-10-eval-011-closeout.md)
+(archived in Git history) records their sizing and the cases whose budgets are below historical counts.
 
 This is an evaluation boundary, **not an OS sandbox**. A build lane's Bash runs on the host with
 network, and the credential copy sits where an unguarded tool could reach it (the probe scans
 outputs for credential markers and warns). Under subscription login, Claude Code itself adds the
 account email to the trial's context, even with `--setting-sources ""`; a trial that repeats it is
 showing that injection, not a leak from the copied files. Use only reviewed, non-secret prompts, and keep raw
-traces private: they carry complete prompts and responses, session IDs, and tool payloads. Artifacts
-are written owner-only under `.eval-runs/`; quote the numbers a review depends on into that review
-rather than publishing the batch.
+traces private: they carry complete prompts and responses, session IDs, and tool payloads. Attempt folders
+inherit `.eval-runs/` permissions (see [Provenance](#provenance)); quote the numbers a review depends on
+into that review rather than publishing the batch.

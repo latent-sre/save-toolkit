@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 from testkit import frontmatter_block, require_shell
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,17 +54,6 @@ def launcher_command(relative: str) -> str:
                                    if line.strip() and not line.lstrip().startswith("#")])
 
 
-class RebuildInlineCommandTests(unittest.TestCase):
-    def test_an_empty_launcher_is_reported_not_indexed(self) -> None:
-        """A launcher that strips to nothing must name the problem, not raise IndexError.
-
-        The drift check exists to print a specific remedy. Indexing rebuilt[0] on an empty
-        list replaces that remedy with a bare traceback at the moment it is needed most.
-        """
-        with self.assertRaisesRegex(AssertionError, "exactly one command"):
-            rebuild_inline_command([])
-
-
 class HookWiringTests(unittest.TestCase):
     def test_shell_guard_launcher_failures_block_the_tool_call(self) -> None:
         for matcher in ("Bash", "PowerShell"):
@@ -93,6 +84,7 @@ class HookWiringTests(unittest.TestCase):
         self.assertEqual('& "$env:CLAUDE_PLUGIN_ROOT/scripts/readonly-guard-hook.ps1"',
                          handler["command"])
 
+    @pytest.mark.windows_native
     @unittest.skipUnless(available_powershell(), "PowerShell not available")
     def test_exact_powershell_hook_command_allows_safe_denies_write(self) -> None:
         """Run the registered command with Claude's exported plugin root and hook input."""
@@ -284,7 +276,7 @@ class HookWiringTests(unittest.TestCase):
         self.assertEqual("deny", json.loads(unavailable.stdout)["hookSpecificOutput"]["permissionDecision"])
 
     def test_a_stub_interpreter_first_on_path_does_not_disarm_the_guard(self) -> None:
-        """The incident validate.yml cites, reproduced: a non-interpreter named `python3` answers first.
+        """Reproduces the Windows store-stub disarm: a non-interpreter named `python3` answers first.
 
         The Microsoft Store stub is on PATH as `python3` on a stock Windows box. The guard's earlier
         inline form ran it, took exit 0 as "allowed", and every guarded Bash call sailed through. The
@@ -295,7 +287,9 @@ class HookWiringTests(unittest.TestCase):
         """
         shell = require_shell()
         command = hook_entries("PreToolUse")[0]["hooks"][0]["command"]
-        cat = shutil.which("cat")
+        cat = shutil.which("cat") or shutil.which("cat", path=str(Path(shell).parent)) or shutil.which(
+            "cat", path=str(Path(shell).resolve().parents[1] / "usr" / "bin")
+        )
         if cat is None:
             self.skipTest("`cat` not on PATH; the hook reads stdin through it")
         guarded_write = json.dumps({"tool_name": "Bash", "agent_type": "save-toolkit:sre-assistant", "tool_input": {"command": "git push origin main"}})

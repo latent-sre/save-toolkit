@@ -74,6 +74,6 @@ The separately versioned [evidence-preservation diagnostics](diagnostics-v2/READ
 the originals and document the INC-02 completion/start review correction. They include paired
 controls and role checks; their structural results do not establish semantic acceptance.
 
-The [review-v2 materiality contract](review-v2/README.md) applies one explicit standard to operative
-conditions and reported facts. It includes source-bound reassessments and single-error controls;
-historical verdicts remain intact and human reviewer calibration remains unmeasured.
+The archived [review-v2 materiality contract](https://github.com/latent-sre/save-toolkit/blob/63f167df/evals/incident-conversations/review-v2/README.md)
+(preserved in Git history at `63f167df`) documents the materiality standard for operative conditions
+and reported facts.

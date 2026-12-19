@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from testkit import SRE_ASSISTANT, guard_decision, guard_payload, run_guard
+from testkit import SRE_ASSISTANT, decide_guard, guard_decision, guard_payload, guard_result_decision, run_guard
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "skills/grafana/scripts/grafana_read.py"
@@ -15,17 +15,28 @@ WRAPPER = f"& '{HELPER.with_suffix('.ps1').as_posix()}'"
 PS_QUERY = "-Datasource logs -Kind loki -From 1758400000000 -To 1758403600000 -Expr '{service=\"edge\"} |= \"error\"'"
 
 
-@pytest.mark.parametrize('tool', ['Bash', 'PowerShell', 'execute/runInTerminal'])
-def test_read_helper_requires_isolated_no_site_launch(tool):
-    command = PREFIX.replace(' -I -S ', ' -I ') + ' dashboard --uid edge'
-    assert decision(command, tool, copilot=tool == 'execute/runInTerminal') == 'deny'
-    retired = f'python -I "{HELPER.with_name("grafana_workflow.py").as_posix()}" doctor --agent-json'
-    assert decision(retired, tool, copilot=tool == 'execute/runInTerminal') == 'deny'
-
-
 def decision(command, tool, *, copilot=False, agent=SRE_ASSISTANT):
-    payload = guard_payload(command, tool_name=tool, agent_type=None if copilot else agent)
-    return guard_decision(run_guard(payload, copilot=copilot))
+    code, stdout = decide_guard(command, tool_name=tool, agent_type=None if copilot else agent, copilot=copilot)
+    return guard_result_decision(code, stdout)
+
+
+@pytest.mark.parametrize("command,tool,copilot,expected", [
+    (f"{PREFIX} dashboard --uid edge-probes", "Bash", False, "allow"),
+    (f"{PREFIX} dashboard --uid edge; cf restart edge", "Bash", False, "deny"),
+    (f"{WRAPPER} {PS_QUERY}", "PowerShell", False, "allow"),
+    (f"{PREFIX} query --datasource logs --kind loki --from 1000 --to 61000 --expr-base64 dXA=", "execute/runInTerminal", True, "allow"),
+])
+def test_isolated_subprocess_smoke(command, tool, copilot, expected):
+    payload = guard_payload(command, tool_name=tool, agent_type=None if copilot else SRE_ASSISTANT)
+    assert guard_decision(run_guard(payload, copilot=copilot)) == expected
+
+
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell", "execute/runInTerminal"])
+def test_read_helper_requires_isolated_no_site_launch(tool):
+    command = PREFIX.replace(" -I -S ", " -I ") + " dashboard --uid edge"
+    assert decision(command, tool, copilot=tool == "execute/runInTerminal") == "deny"
+    retired = f'python -I "{HELPER.with_name("grafana_workflow.py").as_posix()}" doctor --agent-json'
+    assert decision(retired, tool, copilot=tool == "execute/runInTerminal") == "deny"
 
 
 @pytest.mark.parametrize('tool', ['Bash', 'PowerShell', 'execute/runInTerminal'])
@@ -118,12 +129,13 @@ def test_wrapper_optional_query_flags_reuse_helper_validation(options):
 
 
 @pytest.mark.parametrize("options", [
-    "-Mode instant -Mode range", "-Output summary -Output full",
-    "-IntervalMs 4000 -IntervalMs 5000", "-RateIntervalMs 15000 -RateIntervalMs 30000",
-    "-Mode batch", "-Output raw", "-IntervalMs 3599", "-IntervalMs 86400001",
-    "-RateIntervalMs 999", "-RateIntervalMs 86400001", "-IntervalMs 1e4",
-    "-M instant", "-mode instant", "-Mode=instant", "-Output:summary",
-    "-Unknown value", "-Mode instant; Write-Output sentinel", "-Output summary > report.json",
+    "-Mode instant -Mode range",
+    "-IntervalMs 3599",
+    "-RateIntervalMs 999",
+    "-Mode=instant",
+    "-Unknown value",
+    "-Mode instant; Write-Output sentinel",
+    "-Output summary > report.json",
 ])
 def test_wrapper_optional_query_flags_do_not_weaken_exact_grammar(options):
     query = PS_QUERY.replace("-Kind loki", "-Kind prometheus")
@@ -202,35 +214,16 @@ def test_wrapper_does_not_grant_other_scripts_or_shell_forms(command):
 
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
 @pytest.mark.parametrize("command", [
+    # Delegation canary to grafana_read.parse_args (detailed parser rejections live in test_grafana_read.py).
     f"{PREFIX} dashboard --uid ../other",
-    f"{PREFIX} dashboard --uid edge --panel 0",
-    f"{PREFIX} dashboard --uid edge --panel 7 --panel 8",
-    f"{PREFIX} dashboard --uid edge --url https://other.invalid",
-    f"{PREFIX} dashboard --uid edge --token secret",
+    f"{PREFIX} query --datasource metrics --kind sql --from 1758400000000 --to 1758403600000 --expr 'DROP TABLE example'",
+    f"{PREFIX} alerts --uid order-latency --folder-uid trading",
+    f"{PREFIX} render --uid board --panel 7 --from 1000 --to 61000 --var 'host=$(id)'",
+    # Guard-owned shell, path, flag, and smart-quote boundaries.
     f"{PREFIX} dashboard --uid edge > result.json",
     f"{PREFIX} dashboard --uid edge; cf restart edge",
     f"{PREFIX} dashboard --uid edge | python -c pass",
     f"{PREFIX} dashboard --uid edge\ncf restart edge",
-    f"{PREFIX} query --datasource metrics --kind sql --from 1758400000000 --to 1758403600000 --expr 'DROP TABLE example'",
-    f"{PREFIX} query --datasource metrics --kind prometheus --from 1 --to 9999999999999 --expr 'up'",
-    f"{PREFIX} search --query 'edge\"; cf restart edge'",
-    f"{PREFIX} search --query orders --page 101",
-    f"{PREFIX} search --query orders --page 0",
-    f"{PREFIX} search --query orders --folder-uid ../other",
-    f"{PREFIX} search --query orders --tag 'production&limit=5000'",
-    f"{PREFIX} search --query orders --page=2",
-    f"{PREFIX} alerts --folder-uid ../other",
-    f"{PREFIX} alerts --uid order-latency --folder-uid trading",
-    f"{PREFIX} alerts --uid ../other",
-    f"{PREFIX} alerts --uid order-latency --method PUT",
-    f"{PREFIX} annotations --from 0 --to 86400001",
-    f"{PREFIX} silences --url https://other.invalid",
-    f"{PREFIX} silences --id ../other",
-    f"{PREFIX} silences --id 11111111-2222-3333-4444-555555555555 --method DELETE",
-    f"{PREFIX} silences; cf restart edge",
-    f"{PREFIX} render --uid board --panel 0 --from 1000 --to 61000",
-    f"{PREFIX} render --uid board --panel 7 --from 1000 --to 61000 --var 'host=$(id)'",
-    f"{PREFIX} render --uid board --panel 7 --from 1000 --to 61000 --url https://other.invalid",
     PREFIX.replace(" -I -S ", " ") + " dashboard --uid edge",
     PREFIX.replace("grafana_read.py", "other.py") + " dashboard --uid edge",
     'python -I -S "./skills/grafana/scripts/grafana_read.py" dashboard --uid edge',

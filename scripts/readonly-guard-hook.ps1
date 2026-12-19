@@ -1,13 +1,16 @@
-param([switch]$Copilot)
+param([switch]$Copilot, [string]$Agent)
 
 # Translate the guard's authenticated 42/43/44 protocol into a host permission decision.
-# The Copilot switch is for the SRE agent-scoped hook only, never a session-wide hook.
+# The Copilot switch is for guarded agent-scoped hooks only, never a session-wide hook.
 $ErrorActionPreference = 'Stop'
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $guardInput = [Console]::In.ReadToEnd()
 $guardPath = Join-Path $PSScriptRoot 'readonly-guard.py'
 $guardArgs = @()
-if ($Copilot) { $guardArgs = @('--copilot') }
+if ($Copilot) {
+    $guardArgs = @('--copilot')
+    if ($Agent) { $guardArgs += @('--agent', $Agent) }
+}
 foreach ($candidate in @('python3', 'python', 'py')) {
     try {
         $interpreter = Get-Command $candidate -CommandType Application -ErrorAction Stop | Select-Object -First 1

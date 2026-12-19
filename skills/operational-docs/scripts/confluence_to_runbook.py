@@ -85,7 +85,7 @@ class _List:
         literal = self.ordered and any(n != numbers[0] + i or not 0 <= n < 10**9
                                        for i, n in enumerate(numbers))
         output = []
-        for number, (_, blocks) in zip(numbers, self.items, strict=False):
+        for number, (_, blocks) in zip(numbers, self.items, strict=True):
             marker = f"- **{number}.** " if literal else (f"{number}. " if self.ordered else "- ")
             indent = " " * (2 if literal else len(marker))
             lines = "\n".join(render_blocks(blocks)).rstrip("\n").split("\n")
@@ -157,7 +157,7 @@ class _Extractor(HTMLParser):
     """
 
     # Recognize images in exported titles so they can be counted without polluting the title.
-    RCDATA_CONTENT_ELEMENTS = ("textarea",)
+    RCDATA_CONTENT_ELEMENTS = ("textarea",)  # type: ignore[misc]
 
     def __init__(self, title: str | None = None) -> None:
         super().__init__(convert_charrefs=True)
@@ -321,6 +321,9 @@ class _Extractor(HTMLParser):
         if self._in_title:
             if tag == "title":
                 self._in_title = False
+                if not self._title_fixed:
+                    self.title = " ".join(self.title.split())
+                    self.title_source = "title element" if self.title else None
             return
         if self._media:
             if tag == self._media[-1]:
@@ -374,8 +377,8 @@ class _Extractor(HTMLParser):
             return
         if self._in_title:
             if not self._title_fixed:
-                self.title += data.strip()
-                self.title_source = "title element" if self.title else None
+                self.title += data
+                self.title_source = "title element" if self.title.strip() else None
         elif self._heading is not None:
             # Route on plain text alone. Link destinations belong only in the rendered draft.
             self._heading += data
@@ -475,7 +478,7 @@ def render_blocks(blocks: list[tuple[str, str]]) -> list[str]:
     return lines
 
 
-def _map_sections(sections: list[_Section]):
+def _map_sections(sections: list[_Section]) -> tuple[dict[str, list[str]], list[str], list[str]]:
     """Place each source section in its template slot, or keep it under its own heading.
 
     Returns mapped lines by slot, unmapped lines, and the placement report with warnings.
@@ -528,10 +531,10 @@ def _losses(parser: _Extractor) -> list[str]:
     ]
 
 
-def _template_section(heading: str) -> str:
+def _template_section(heading: str, template_text: str | None = None) -> str:
     """One template section, so a draft carries its safety text unchanged or is not written."""
     try:
-        text = TEMPLATE.read_text(encoding="utf-8")
+        text = TEMPLATE.read_text(encoding="utf-8") if template_text is None else template_text
         return text.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0].strip("\n")
     except (OSError, IndexError) as exc:
         raise ValueError(f"cannot read the “{heading}” section of the runbook template {TEMPLATE}") from exc
@@ -539,7 +542,11 @@ def _template_section(heading: str) -> str:
 
 def _render_draft(title: str, service_id: str, owner: str, mapped: dict[str, list[str]],
                   unmapped: list[str], provenance: list[str]) -> str:
-    banner = [line for line in _template_section("Procedure").splitlines() if line.startswith(">")]
+    try:
+        template_text = TEMPLATE.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"cannot read the “Procedure” section of the runbook template {TEMPLATE}") from exc
+    banner = [line for line in _template_section("Procedure", template_text).splitlines() if line.startswith(">")]
     lines = [
         "---",
         "schema_version: 1",
@@ -573,7 +580,7 @@ def _render_draft(title: str, service_id: str, owner: str, mapped: dict[str, lis
     lines += [
         "## Post-Incident",
         "",
-        *_template_section("Post-Incident").splitlines(),
+        *_template_section("Post-Incident", template_text).splitlines(),
         "",
         "## Incident history (living-runbook accretion)",
         "",
