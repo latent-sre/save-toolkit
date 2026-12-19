@@ -26,8 +26,9 @@ acceptance. See the [roadmap](docs/fleet-roadmap.md) for unfinished work.
   workload growth when refactoring. It reuses results that still cover the delivered code
   and lists checks reserved by the caller separately.
 - `reviewer` checks the requested Git snapshot and traces defects across callers and shared
-  state. It reviews forks statically and runs tests on trusted changes in isolation.
-  Design recommendations follow the findings and do not affect the verdict.
+  state. It reviews forks statically. For trusted changes, it selects exact filenames,
+  avoids automatic checkout downloads and checks that tests use the isolated copy's code
+  and fixtures. Design recommendations follow the findings and do not affect the verdict.
 - Review findings use high or medium confidence. Low-confidence concerns have no priority.
   Caller claims can be `unresolved`. Finding headings omit origin labels, and verdicts no
   longer require a separate P0/P1 count.
